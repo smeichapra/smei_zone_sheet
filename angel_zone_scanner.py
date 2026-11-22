@@ -11,6 +11,24 @@ HOOK = (os.environ.get("SHEET_WEBHOOK") or "").strip()
 SKEY = (os.environ.get("SHEET_SECRET_KEY") or "").strip()
 SURL = (os.environ.get("SCREENER_URL") or "").strip()
 
+BATCH_ITEMS = []
+
+def flush_batch():
+    global BATCH_ITEMS
+    if not BATCH_ITEMS:
+        return
+    try:
+        r = requests.post(HOOK, json={"secret_key": SKEY, "batch": BATCH_ITEMS}, timeout=30)
+        print(f"Sheet Batch Response ({len(BATCH_ITEMS)} items): {r.text}")
+    except Exception as e:
+        print(f"Sheet Send Error: {e}")
+    BATCH_ITEMS = []
+
+def queue_item(item):
+    BATCH_ITEMS.append(item)
+    if len(BATCH_ITEMS) >= 50:
+        flush_batch()
+
 def login():
     obj = SmartConnect(api_key=API_KEY)
     d = obj.generateSession(CLIENT_ID, MPIN, pyotp.TOTP(TOTP).now())
@@ -65,7 +83,6 @@ def get_scr():
     print(f"Screener stocks: {len(syms)}")
     return syms
 
-
 def candles(api, tok, iv, days):
     res = api.getCandleData({"exchange": "NSE", "symboltoken": str(tok), "interval": iv, "fromdate": (datetime.now()-timedelta(days=days)).strftime("%Y-%m-%d 09:15"), "todate": datetime.now().strftime("%Y-%m-%d %H:%M")})
     if not res.get("status") or not res.get("data"): return None
@@ -85,37 +102,37 @@ def scan(df, sym, tf, inv=False):
     df["atr"] = df["tr"].ewm(alpha=1/14, adjust=False).mean()
     df["body"] = (df["close"]-df["open"]).abs()
     
-    # पिछली 250 कैंडल्स तक स्कैन करें
-    start_idx = max(-252, -(len(df)-16))
-    for i in range(start_idx, -1):
-        c1, c2, c3 = df.iloc[i-2], df.iloc[i-1], df.iloc[i]
-        
-        # नियम 1: Leg-in (c1) और Leg-out (c3) दोनों Base (c2) से साइज और वॉल्यूम में बड़े हों
+    n = len(df)
+    start_pos = max(15, n - 250)
+    for idx in range(start_pos, n - 1):
+        c1, c2, c3 = df.iloc[idx-2], df.iloc[idx-1], df.iloc[idx]
         cond_base = (c1["body"] > c2["body"]) and (c1["volume"] > c2["volume"]) and (c3["body"] > c2["body"]) and (c3["volume"] > c2["volume"])
-        
-        # नियम 2: Leg-out (c3) साइज और वॉल्यूम दोनों में सबसे बड़ा हो (c1 और c2 दोनों से बड़ा)
         cond_legout_max = (c3["body"] > c1["body"]) and (c3["volume"] > c1["volume"])
-        
-        # नियम 3: Leg-in और Leg-out में TR > ATR, और Base में ATR > TR
         cond_atr = (c1["tr"] > c1["atr"]) and (c3["tr"] > c3["atr"]) and (c2["atr"] > c2["tr"])
-        
         if not (cond_base and cond_legout_max and cond_atr):
             continue
             
-        din = "Rally" if c1["close"] > c1["open"] else "Drop"
+        future_candles = df.iloc[idx+1:]
+        entry_price = round(float(c3["open"]), 2)
+        is_c1_bull = c1["close"] > c1["open"]
+        zt = None
+        
         if c3["close"] > c3["open"]:
-            zt, ep = f"{din} Boring Rally (DEMAND)", round(float(c2["high"]), 2)
+            if future_candles["low"].min() > entry_price:
+                zt = "RBR" if is_c1_bull else "DBR"
         elif c3["close"] < c3["open"]:
-            zt, ep = f"{din} Boring Drop (SUPPLY)", round(float(c2["low"]), 2)
-        else:
+            if future_candles["high"].max() < entry_price:
+                zt = "RBD" if is_c1_bull else "DBD"
+                
+        if not zt:
             continue
             
         bc = "GREEN" if c2["close"] >= c2["open"] else "RED"
-        print(f"FOUND [{tf}] {sym} -> {zt} @ {ep}")
+        print(f"FRESH [{tf}] {sym} -> {zt} @ {entry_price}")
         if not inv:
-            requests.post(HOOK, json={"secret_key": SKEY, "zone_id": f"{sym}-{int(ep)}-{tf}", "stock": sym, "legin_date": c1["timestamp"].strftime("%Y-%m-%d %H:%M"), "zone_type": zt, "time_frame": tf, "entry_price": ep, "boring_color": bc}, timeout=15)
-        if inv and "DEMAND" in zt:
-            requests.post(HOOK, json={"secret_key": SKEY, "time_frame": "Investing", "stock": sym, "legin_date": c1["timestamp"].strftime("%Y-%m-%d"), "zone_type": f"{tf} Demand ({din}-Base-Rally)", "entry_price": ep, "boring_color": bc}, timeout=15)
+            queue_item({"zone_id": f"{sym}-{int(entry_price)}-{tf}", "stock": sym, "legin_date": c1["timestamp"].strftime("%Y-%m-%d %H:%M"), "zone_type": zt, "time_frame": tf, "entry_price": entry_price, "boring_color": bc})
+        if inv and zt in ["RBR", "DBR"]:
+            queue_item({"time_frame": "Investing", "stock": sym, "legin_date": c1["timestamp"].strftime("%Y-%m-%d"), "zone_type": f"{tf} {zt}", "entry_price": entry_price, "boring_color": bc})
 
 def brk(df_1d, sym):
     if df_1d is None or len(df_1d) < 252: return
@@ -129,15 +146,13 @@ def brk(df_1d, sym):
         h52 = df.iloc[i-252:i]["high"].max()
         ds, col = lc["timestamp"].strftime("%Y-%m-%d"), ("GREEN" if lc["close"] >= lc["open"] else "RED")
         if (lc["close"] > h52) and (lc["volume"] > 1.5*lc["vsma"]) and (col == "GREEN"):
-            print(f"FOUND 52W BREAKOUT: {sym} @ {lc['close']}")
-            requests.post(HOOK, json={"secret_key": SKEY, "time_frame": "Investing", "stock": sym, "legin_date": ds, "zone_type": "52-Week High Breakout", "entry_price": round(float(lc["close"]), 2), "boring_color": col}, timeout=15)
+            queue_item({"time_frame": "Investing", "stock": sym, "legin_date": ds, "zone_type": "52W High Breakout", "entry_price": round(float(lc["close"]), 2), "boring_color": col})
         if (df.iloc[i-1]["atr"] < df.iloc[i-2]["atr"] < df.iloc[i-3]["atr"]) and (lc["close"] > df.iloc[i-20:i]["high"].max()) and (lc["volume"] > 1.3*lc["vsma"]):
-            print(f"FOUND VCP BREAKOUT: {sym} @ {lc['close']}")
-            requests.post(HOOK, json={"secret_key": SKEY, "time_frame": "Investing", "stock": sym, "legin_date": ds, "zone_type": "VCP Tight Breakout", "entry_price": round(float(lc["close"]), 2), "boring_color": col}, timeout=15)
+            queue_item({"time_frame": "Investing", "stock": sym, "legin_date": ds, "zone_type": "VCP Breakout", "entry_price": round(float(lc["close"]), 2), "boring_color": col})
 
 api, smap, n500, scr = login(), get_tokens(), get_n500(), get_scr()
 alls = n500.union(scr)
-print(f"Scanning {len(alls)} stocks...")
+print(f"Scanning {len(alls)} stocks for FRESH zones...")
 for i, s in enumerate(alls, 1):
     tk = smap.get(s)
     if not tk: continue
@@ -158,3 +173,6 @@ for i, s in enumerate(alls, 1):
         if i % 50 == 0: print(f"Done {i}/{len(alls)}")
     except Exception as e:
         print(f"Err {s}: {e}"); time.sleep(1)
+
+flush_batch()
+print("ALL DONE!")
