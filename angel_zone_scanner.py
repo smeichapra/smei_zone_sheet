@@ -98,41 +98,77 @@ def scan(df, sym, tf, inv=False):
     if df is None or len(df) < 20: return
     df = df.copy()
     pc = df["close"].shift(1)
+    df["range"] = (df["high"] - df["low"]).replace(0, 0.0001)
     df["tr"] = pd.concat([df["high"]-df["low"], (df["high"]-pc).abs(), (df["low"]-pc).abs()], axis=1).max(axis=1)
     df["atr"] = df["tr"].ewm(alpha=1/14, adjust=False).mean()
-    df["body"] = (df["close"]-df["open"]).abs()
+    df["body"] = (df["close"] - df["open"]).abs()
+    df["body_ratio"] = df["body"] / df["range"]
     
     n = len(df)
     start_pos = max(15, n - 250)
-    for idx in range(start_pos, n - 1):
-        c1, c2, c3 = df.iloc[idx-2], df.iloc[idx-1], df.iloc[idx]
-        cond_base = (c1["body"] > c2["body"]) and (c1["volume"] > c2["volume"]) and (c3["body"] > c2["body"]) and (c3["volume"] > c2["volume"])
-        cond_legout_max = (c3["body"] > c1["body"]) and (c3["volume"] > c1["volume"])
+    # n - 2 तक लूप ताकि c3 और c4 (Multiple Leg-outs) और उसके बाद की टेस्टिंग चेक हो सके
+    for idx in range(start_pos, n - 2):
+        c1 = df.iloc[idx-2]  # Leg-in
+        c2 = df.iloc[idx-1]  # Base Candle
+        c3 = df.iloc[idx]    # Leg-out 1
+        c4 = df.iloc[idx+1]  # Leg-out 2 (Multiple Leg-out Confirmation)
+        
+        # 1. Leg-in और दोनों Leg-out कैंडल्स की बॉडी कम से कम 70% (>= 0.70) हो
+        cond_exciting = (c1["body_ratio"] >= 0.70) and (c3["body_ratio"] >= 0.70) and (c4["body_ratio"] >= 0.70)
+        
+        # 2. Base Candle जितनी छोटी हो सके: बॉडी <= 35% और पूरा साइज Leg-in व Leg-out के 1/3 से भी छोटा
+        cond_tiny_base = (
+            (c2["body_ratio"] <= 0.35) and
+            (c1["body"] >= 3.0 * c2["body"]) and
+            (c3["body"] >= 3.0 * c2["body"]) and
+            (c1["volume"] >= 1.5 * c2["volume"]) and
+            (c3["volume"] >= 2.0 * c2["volume"])
+        )
+        
+        # 3. ATR नियम: Leg-in व Leg-out में हाई मोमेंटम और Base में शांत कैंडल
         cond_atr = (c1["tr"] > c1["atr"]) and (c3["tr"] > c3["atr"]) and (c2["atr"] > c2["tr"])
-        if not (cond_base and cond_legout_max and cond_atr):
+        
+        if not (cond_exciting and cond_tiny_base and cond_atr):
             continue
             
-        future_candles = df.iloc[idx+1:]
-        entry_price = round(float(c3["open"]), 2)
+        # मल्टीपल Leg-out के बाद की सभी कैंडल्स (idx+2 से अंत तक)
+        future_candles = df.iloc[idx+2:]
         is_c1_bull = c1["close"] > c1["open"]
-        zt = None
+        zt, entry_price = None, 0.0
         
-        if c3["close"] > c3["open"]:
+        # Demand Zone (RBR / DBR): दोनों Leg-out (c3 और c4) हरी हों
+        if (c3["close"] > c3["open"]) and (c4["close"] > c4["open"]):
+            entry_price = round(float(max(c2["open"], c2["close"])), 2)
             if future_candles["low"].min() > entry_price:
                 zt = "RBR" if is_c1_bull else "DBR"
-        elif c3["close"] < c3["open"]:
+                
+        # Supply Zone (RBD / DBD): दोनों Leg-out (c3 और c4) लाल हों
+        elif (c3["close"] < c3["open"]) and (c4["close"] < c4["open"]):
+            entry_price = round(float(min(c2["open"], c2["close"])), 2)
             if future_candles["high"].max() < entry_price:
                 zt = "RBD" if is_c1_bull else "DBD"
                 
         if not zt:
             continue
             
-        bc = "GREEN" if c2["close"] >= c2["open"] else "RED"
-        print(f"FRESH [{tf}] {sym} -> {zt} @ {entry_price}")
+        print(f"A+ MULTI-LEGOUT [{tf}] {sym} -> {zt} @ {entry_price}")
         if not inv:
-            queue_item({"zone_id": f"{sym}-{int(entry_price)}-{tf}", "stock": sym, "legin_date": c1["timestamp"].strftime("%Y-%m-%d %H:%M"), "zone_type": zt, "time_frame": tf, "entry_price": entry_price, "boring_color": bc})
+            queue_item({
+                "zone_id": f"{sym}-{int(entry_price)}-{tf}",
+                "stock": sym,
+                "legin_date": c1["timestamp"].strftime("%Y-%m-%d %H:%M"),
+                "zone_type": zt,
+                "time_frame": tf,
+                "entry_price": entry_price
+            })
         if inv and zt in ["RBR", "DBR"]:
-            queue_item({"time_frame": "Investing", "stock": sym, "legin_date": c1["timestamp"].strftime("%Y-%m-%d"), "zone_type": f"{tf} {zt}", "entry_price": entry_price, "boring_color": bc})
+            queue_item({
+                "time_frame": "Investing",
+                "stock": sym,
+                "legin_date": c1["timestamp"].strftime("%Y-%m-%d"),
+                "zone_type": f"{tf} {zt} (Multi-Legout)",
+                "entry_price": entry_price
+            })
 
 def brk(df_1d, sym):
     if df_1d is None or len(df_1d) < 252: return
@@ -144,15 +180,15 @@ def brk(df_1d, sym):
     for i in range(-15, -1):
         lc = df.iloc[i]
         h52 = df.iloc[i-252:i]["high"].max()
-        ds, col = lc["timestamp"].strftime("%Y-%m-%d"), ("GREEN" if lc["close"] >= lc["open"] else "RED")
-        if (lc["close"] > h52) and (lc["volume"] > 1.5*lc["vsma"]) and (col == "GREEN"):
-            queue_item({"time_frame": "Investing", "stock": sym, "legin_date": ds, "zone_type": "52W High Breakout", "entry_price": round(float(lc["close"]), 2), "boring_color": col})
+        ds = lc["timestamp"].strftime("%Y-%m-%d")
+        if (lc["close"] > h52) and (lc["volume"] > 1.5*lc["vsma"]) and (lc["close"] > lc["open"]):
+            queue_item({"time_frame": "Investing", "stock": sym, "legin_date": ds, "zone_type": "52W High Breakout", "entry_price": round(float(lc["close"]), 2)})
         if (df.iloc[i-1]["atr"] < df.iloc[i-2]["atr"] < df.iloc[i-3]["atr"]) and (lc["close"] > df.iloc[i-20:i]["high"].max()) and (lc["volume"] > 1.3*lc["vsma"]):
-            queue_item({"time_frame": "Investing", "stock": sym, "legin_date": ds, "zone_type": "VCP Breakout", "entry_price": round(float(lc["close"]), 2), "boring_color": col})
+            queue_item({"time_frame": "Investing", "stock": sym, "legin_date": ds, "zone_type": "VCP Breakout", "entry_price": round(float(lc["close"]), 2)})
 
 api, smap, n500, scr = login(), get_tokens(), get_n500(), get_scr()
 alls = n500.union(scr)
-print(f"Scanning {len(alls)} stocks for FRESH zones...")
+print(f"Scanning {len(alls)} stocks for A+ MULTI-LEGOUT FRESH zones...")
 for i, s in enumerate(alls, 1):
     tk = smap.get(s)
     if not tk: continue
@@ -176,3 +212,4 @@ for i, s in enumerate(alls, 1):
 
 flush_batch()
 print("ALL DONE!")
+
