@@ -65,6 +65,7 @@ def get_scr():
     print(f"Screener stocks: {len(syms)}")
     return syms
 
+
 def candles(api, tok, iv, days):
     res = api.getCandleData({"exchange": "NSE", "symboltoken": str(tok), "interval": iv, "fromdate": (datetime.now()-timedelta(days=days)).strftime("%Y-%m-%d 09:15"), "todate": datetime.now().strftime("%Y-%m-%d %H:%M")})
     if not res.get("status") or not res.get("data"): return None
@@ -77,27 +78,44 @@ def resamp(df, rule, off=None):
     return (df.resample(rule, origin="start_day", offset=off).agg(agg) if off else df.resample(rule).agg(agg)).dropna().reset_index()
 
 def scan(df, sym, tf, inv=False):
-    if df is None or len(df) < 25: return
+    if df is None or len(df) < 20: return
     df = df.copy()
-    df["ema20"] = df["close"].ewm(span=20, adjust=False).mean()
     pc = df["close"].shift(1)
     df["tr"] = pd.concat([df["high"]-df["low"], (df["high"]-pc).abs(), (df["low"]-pc).abs()], axis=1).max(axis=1)
     df["atr"] = df["tr"].ewm(alpha=1/14, adjust=False).mean()
     df["body"] = (df["close"]-df["open"]).abs()
-    for i in range(-12, -1):
+    
+    # पिछली 250 कैंडल्स तक स्कैन करें
+    start_idx = max(-252, -(len(df)-16))
+    for i in range(start_idx, -1):
         c1, c2, c3 = df.iloc[i-2], df.iloc[i-1], df.iloc[i]
-        if not ((c1["body"] >= 2*c2["body"]) and (c1["volume"] >= 2*c2["volume"]) and (c2["body"] > 0) and (c3["body"] > c1["body"]) and (c3["body"] > c2["body"]) and (c3["volume"] > c1["volume"]) and (c3["volume"] > c2["volume"])): continue
-        if not ((c1["tr"] > c1["atr"]) and (c3["tr"] > c3["atr"]) and (c2["atr"] > c2["tr"])): continue
+        
+        # नियम 1: Leg-in (c1) और Leg-out (c3) दोनों Base (c2) से साइज और वॉल्यूम में बड़े हों
+        cond_base = (c1["body"] > c2["body"]) and (c1["volume"] > c2["volume"]) and (c3["body"] > c2["body"]) and (c3["volume"] > c2["volume"])
+        
+        # नियम 2: Leg-out (c3) साइज और वॉल्यूम दोनों में सबसे बड़ा हो (c1 और c2 दोनों से बड़ा)
+        cond_legout_max = (c3["body"] > c1["body"]) and (c3["volume"] > c1["volume"])
+        
+        # नियम 3: Leg-in और Leg-out में TR > ATR, और Base में ATR > TR
+        cond_atr = (c1["tr"] > c1["atr"]) and (c3["tr"] > c3["atr"]) and (c2["atr"] > c2["tr"])
+        
+        if not (cond_base and cond_legout_max and cond_atr):
+            continue
+            
         din = "Rally" if c1["close"] > c1["open"] else "Drop"
-        zt, ep = None, 0.0
-        if (c3["close"] > c3["open"]) and (c2["low"] > c2["ema20"]): zt, ep = f"{din} Boring Rally (DEMAND)", round(float(c2["high"]), 2)
-        elif (c3["close"] < c3["open"]) and (c2["high"] < c2["ema20"]): zt, ep = f"{din} Boring Drop (SUPPLY)", round(float(c2["low"]), 2)
-        if zt:
-            bc = "GREEN" if c2["close"] >= c2["open"] else "RED"
-            if not inv:
-                requests.post(HOOK, json={"secret_key": SKEY, "zone_id": f"{sym}-{int(ep)}-{tf}", "stock": sym, "legin_date": c1["timestamp"].strftime("%Y-%m-%d %H:%M"), "zone_type": zt, "time_frame": tf, "entry_price": ep, "boring_color": bc}, timeout=15)
-            if inv and "DEMAND" in zt:
-                requests.post(HOOK, json={"secret_key": SKEY, "time_frame": "Investing", "stock": sym, "legin_date": c1["timestamp"].strftime("%Y-%m-%d"), "zone_type": f"{tf} Demand ({din}-Base-Rally)", "entry_price": ep, "boring_color": bc}, timeout=15)
+        if c3["close"] > c3["open"]:
+            zt, ep = f"{din} Boring Rally (DEMAND)", round(float(c2["high"]), 2)
+        elif c3["close"] < c3["open"]:
+            zt, ep = f"{din} Boring Drop (SUPPLY)", round(float(c2["low"]), 2)
+        else:
+            continue
+            
+        bc = "GREEN" if c2["close"] >= c2["open"] else "RED"
+        print(f"FOUND [{tf}] {sym} -> {zt} @ {ep}")
+        if not inv:
+            requests.post(HOOK, json={"secret_key": SKEY, "zone_id": f"{sym}-{int(ep)}-{tf}", "stock": sym, "legin_date": c1["timestamp"].strftime("%Y-%m-%d %H:%M"), "zone_type": zt, "time_frame": tf, "entry_price": ep, "boring_color": bc}, timeout=15)
+        if inv and "DEMAND" in zt:
+            requests.post(HOOK, json={"secret_key": SKEY, "time_frame": "Investing", "stock": sym, "legin_date": c1["timestamp"].strftime("%Y-%m-%d"), "zone_type": f"{tf} Demand ({din}-Base-Rally)", "entry_price": ep, "boring_color": bc}, timeout=15)
 
 def brk(df_1d, sym):
     if df_1d is None or len(df_1d) < 252: return
@@ -106,12 +124,16 @@ def brk(df_1d, sym):
     pc = df["close"].shift(1)
     df["tr"] = pd.concat([df["high"]-df["low"], (df["high"]-pc).abs(), (df["low"]-pc).abs()], axis=1).max(axis=1)
     df["atr"] = df["tr"].ewm(alpha=1/14, adjust=False).mean()
-    lc, h52 = df.iloc[-2], df.iloc[-253:-2]["high"].max()
-    ds, col = lc["timestamp"].strftime("%Y-%m-%d"), ("GREEN" if lc["close"] >= lc["open"] else "RED")
-    if (lc["close"] > h52) and (lc["volume"] > 1.5*lc["vsma"]) and (col == "GREEN"):
-        requests.post(HOOK, json={"secret_key": SKEY, "time_frame": "Investing", "stock": sym, "legin_date": ds, "zone_type": "52-Week High Breakout", "entry_price": round(float(lc["close"]), 2), "boring_color": col}, timeout=15)
-    if (df.iloc[-3]["atr"] < df.iloc[-4]["atr"] < df.iloc[-5]["atr"]) and (lc["close"] > df.iloc[-22:-2]["high"].max()) and (lc["volume"] > 1.3*lc["vsma"]):
-        requests.post(HOOK, json={"secret_key": SKEY, "time_frame": "Investing", "stock": sym, "legin_date": ds, "zone_type": "VCP Tight Breakout", "entry_price": round(float(lc["close"]), 2), "boring_color": col}, timeout=15)
+    for i in range(-15, -1):
+        lc = df.iloc[i]
+        h52 = df.iloc[i-252:i]["high"].max()
+        ds, col = lc["timestamp"].strftime("%Y-%m-%d"), ("GREEN" if lc["close"] >= lc["open"] else "RED")
+        if (lc["close"] > h52) and (lc["volume"] > 1.5*lc["vsma"]) and (col == "GREEN"):
+            print(f"FOUND 52W BREAKOUT: {sym} @ {lc['close']}")
+            requests.post(HOOK, json={"secret_key": SKEY, "time_frame": "Investing", "stock": sym, "legin_date": ds, "zone_type": "52-Week High Breakout", "entry_price": round(float(lc["close"]), 2), "boring_color": col}, timeout=15)
+        if (df.iloc[i-1]["atr"] < df.iloc[i-2]["atr"] < df.iloc[i-3]["atr"]) and (lc["close"] > df.iloc[i-20:i]["high"].max()) and (lc["volume"] > 1.3*lc["vsma"]):
+            print(f"FOUND VCP BREAKOUT: {sym} @ {lc['close']}")
+            requests.post(HOOK, json={"secret_key": SKEY, "time_frame": "Investing", "stock": sym, "legin_date": ds, "zone_type": "VCP Tight Breakout", "entry_price": round(float(lc["close"]), 2), "boring_color": col}, timeout=15)
 
 api, smap, n500, scr = login(), get_tokens(), get_n500(), get_scr()
 alls = n500.union(scr)
@@ -121,7 +143,7 @@ for i, s in enumerate(alls, 1):
     if not tk: continue
     try:
         if s in n500:
-            d1 = candles(api, tk, "ONE_MINUTE", 15)
+            d1 = candles(api, tk, "ONE_MINUTE", 25)
             if d1 is not None:
                 for r, l in [("3min","3m"), ("5min","5m"), ("15min","15m"), ("2h","120m")]: scan(resamp(d1, r, "9h15min"), s, l, False)
             time.sleep(0.35)
