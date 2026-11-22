@@ -47,7 +47,7 @@ jobs:
               raise Exception(f"Login Fail: {d}")
 
           def get_tokens():
-              df = pd.DataFrame(requests.get("https://angelbroking.com", timeout=30).json())
+              df = pd.DataFrame(requests.get("https://angelone.in", timeout=30).json())
               eq = df[(df["exch_seg"] == "NSE") & (df["symbol"].str.endswith("-EQ"))].copy()
               return dict(zip(eq["symbol"].str.replace("-EQ", "", regex=False), eq["token"]))
 
@@ -96,7 +96,6 @@ jobs:
               df["tr"] = pd.concat([df["high"]-df["low"], (df["high"]-pc).abs(), (df["low"]-pc).abs()], axis=1).max(axis=1)
               df["atr"] = df["tr"].ewm(alpha=1/14, adjust=False).mean()
               df["body"] = (df["close"]-df["open"]).abs()
-              # पिछली 10 बंद कैंडल्स तक के ज़ोन चेक करें ताकि शीट में तुरंत डेटा दिखे
               for i in range(-12, -1):
                   c1, c2, c3 = df.iloc[i-2], df.iloc[i-1], df.iloc[i]
                   if not ((c1["body"] >= 2*c2["body"]) and (c1["volume"] >= 2*c2["volume"]) and (c2["body"] > 0) and (c3["body"] > c1["body"]) and (c3["body"] > c2["body"]) and (c3["volume"] > c1["volume"]) and (c3["volume"] > c2["volume"])): continue
