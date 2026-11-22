@@ -1,4 +1,5 @@
 import os
+import io
 import time
 import pyotp
 import requests
@@ -8,17 +9,17 @@ from datetime import datetime, timedelta
 from SmartApi import SmartConnect
 
 # ================= GitHub Secrets से सुरक्षित डिटेल्स =================
-API_KEY = os.environ.get("ANGEL_API_KEY")
-CLIENT_ID = os.environ.get("ANGEL_CLIENT_ID")
-MPIN = os.environ.get("ANGEL_MPIN")
-TOTP_SECRET = os.environ.get("ANGEL_TOTP_SECRET")
+API_KEY = (os.environ.get("ANGEL_API_KEY") or "").strip()
+CLIENT_ID = (os.environ.get("ANGEL_CLIENT_ID") or "").strip()
+MPIN = (os.environ.get("ANGEL_MPIN") or "").strip()
+TOTP_SECRET = (os.environ.get("ANGEL_TOTP_SECRET") or "").replace(" ", "").strip()
 
-GOOGLE_SHEET_WEBHOOK = os.environ.get("SHEET_WEBHOOK")
-SECRET_KEY = os.environ.get("SHEET_SECRET_KEY")
-SCREENER_URL = os.environ.get("SCREENER_URL", "")
+GOOGLE_SHEET_WEBHOOK = (os.environ.get("SHEET_WEBHOOK") or "").strip()
+SECRET_KEY = (os.environ.get("SHEET_SECRET_KEY") or "").strip()
+SCREENER_URL = (os.environ.get("SCREENER_URL") or "").strip()
 
-TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
-TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "")
+TELEGRAM_BOT_TOKEN = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
+TELEGRAM_CHAT_ID = (os.environ.get("TELEGRAM_CHAT_ID") or "").strip()
 # =====================================================================
 
 def send_telegram_alert(message):
@@ -33,25 +34,43 @@ def send_telegram_alert(message):
             pass
 
 def login_angel():
+    if not all([API_KEY, CLIENT_ID, MPIN, TOTP_SECRET]):
+        raise Exception("Missing Angel One Secrets! Please check GitHub Settings > Secrets.")
     obj = SmartConnect(api_key=API_KEY)
     totp = pyotp.TOTP(TOTP_SECRET).now()
     data = obj.generateSession(CLIENT_ID, MPIN, totp)
     if data.get('status'):
         print("Angel One Login Successful!")
         return obj
-    raise Exception(f"Login Failed: {data}")
+    raise Exception(f"Angel Login Failed: {data}")
 
 def get_angel_scrip_map():
     scrip_url = "https://angelbroking.com"
-    scrip_df = pd.DataFrame(requests.get(scrip_url).json())
+    scrip_df = pd.DataFrame(requests.get(scrip_url, timeout=30).json())
     eq_df = scrip_df[(scrip_df['exch_seg'] == 'NSE') & (scrip_df['symbol'].str.endswith('-EQ'))].copy()
     eq_df['clean_symbol'] = eq_df['symbol'].str.replace('-EQ', '', regex=False)
     return dict(zip(eq_df['clean_symbol'], eq_df['token']))
 
 def get_nifty500_symbols():
-    nifty500_url = "https://niftyindices.com"
-    n500_df = pd.read_csv(nifty500_url, storage_options={'User-Agent': 'Mozilla/5.0'})
-    return set(n500_df['Symbol'].str.strip().tolist())
+    headers = {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        'Accept': 'text/csv,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
+    }
+    urls = [
+        "https://niftyindices.com",
+        "https://nseindia.com"
+    ]
+    for url in urls:
+        try:
+            res = requests.get(url, headers=headers, timeout=15)
+            if res.status_code == 200 and 'Symbol' in res.text:
+                n500_df = pd.read_csv(io.StringIO(res.text))
+                syms = set(n500_df['Symbol'].str.strip().tolist())
+                print(f"Loaded {len(syms)} Nifty 500 stocks.")
+                return syms
+        except Exception as e:
+            print(f"Warning fetching {url}: {e}")
+    raise Exception("Could not download Nifty 500 list from NSE.")
 
 def get_screener_symbols(screen_url):
     if not screen_url:
@@ -60,7 +79,8 @@ def get_screener_symbols(screen_url):
     symbols = set()
     page = 1
     while True:
-        res = requests.get(f"{screen_url}?page={page}", headers=headers)
+        sep = '&' if '?' in screen_url else '?'
+        res = requests.get(f"{screen_url}{sep}page={page}", headers=headers, timeout=15)
         soup = BeautifulSoup(res.text, 'html.parser')
         table = soup.find('table', class_='data-table')
         if not table:
@@ -156,7 +176,7 @@ def evaluate_213_zone(df, symbol, tf_label, send_to_investing=False):
                 "entry_price": entry_price,
                 "boring_color": boring_color
             }
-            res = requests.post(GOOGLE_SHEET_WEBHOOK, json=payload)
+            res = requests.post(GOOGLE_SHEET_WEBHOOK, json=payload, timeout=15)
             if res.text == "Success":
                 send_telegram_alert(f"*{tf_label} Zone:* {symbol}\n{zone_type}\nEntry: Rs.{entry_price}")
 
@@ -170,7 +190,7 @@ def evaluate_213_zone(df, symbol, tf_label, send_to_investing=False):
                 "entry_price": entry_price,
                 "boring_color": boring_color
             }
-            res_inv = requests.post(GOOGLE_SHEET_WEBHOOK, json=inv_payload)
+            res_inv = requests.post(GOOGLE_SHEET_WEBHOOK, json=inv_payload, timeout=15)
             if res_inv.text == "Success":
                 send_telegram_alert(f"*INVESTING DEMAND ZONE:* {symbol}\n{tf_label} Demand @ Rs.{entry_price}")
 
@@ -186,7 +206,6 @@ def evaluate_investing_breakouts(df_1d, symbol):
     date_str = last_closed['timestamp'].strftime("%Y-%m-%d")
     candle_color = "GREEN" if last_closed['close'] >= last_closed['open'] else "RED"
 
-    # Strategy B: 52-Week High Breakout + Strong Volume (> 1.5x 20-day Avg Volume)
     if (last_closed['close'] > high_52w) and (last_closed['volume'] > 1.5 * last_closed['vol_sma20']) and (candle_color == "GREEN"):
         entry_p = round(float(last_closed['close']), 2)
         payload = {
@@ -198,11 +217,10 @@ def evaluate_investing_breakouts(df_1d, symbol):
             "entry_price": entry_p,
             "boring_color": candle_color
         }
-        res = requests.post(GOOGLE_SHEET_WEBHOOK, json=payload)
+        res = requests.post(GOOGLE_SHEET_WEBHOOK, json=payload, timeout=15)
         if res.text == "Success":
             send_telegram_alert(f"*INVESTING 52W HIGH BREAKOUT:* {symbol}\nBreakout Level: Rs.{entry_p}")
 
-    # Strategy C: Volatility Contraction (VCP) Squeeze Breakout near 20 EMA
     recent_20_high = df.iloc[-22:-2]['high'].max()
     atr_contracting = (df.iloc[-3]['atr'] < df.iloc[-4]['atr'] < df.iloc[-5]['atr'])
     if atr_contracting and (last_closed['close'] > recent_20_high) and (last_closed['volume'] > 1.3 * last_closed['vol_sma20']):
@@ -216,29 +234,3 @@ def evaluate_investing_breakouts(df_1d, symbol):
             "entry_price": entry_p,
             "boring_color": candle_color
         }
-        res = requests.post(GOOGLE_SHEET_WEBHOOK, json=payload)
-        if res.text == "Success":
-            send_telegram_alert(f"*INVESTING VCP BREAKOUT:* {symbol}\nLevel: Rs.{entry_p}")
-
-def run_all():
-    smart_api = login_angel()
-    scrip_map = get_angel_scrip_map()
-    
-    nifty500_syms = get_nifty500_symbols()
-    screener_syms = get_screener_symbols(SCREENER_URL)
-    
-    all_symbols = nifty500_syms.union(screener_syms)
-    print(f"Total {len(all_symbols)} unique stocks scanning...")
-
-    for idx, symbol in enumerate(all_symbols, 1):
-        token = scrip_map.get(symbol)
-        if not token:
-            continue
-            
-        is_nifty500 = symbol in nifty500_syms
-        is_screener = symbol in screener_syms
-
-        try:
-            if is_nifty500:
-                df_1m = fetch_angel_candles(smart_api, token, "ONE_MINUTE", days_back=15)
-                if df_1m is not None:
