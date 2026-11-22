@@ -1,0 +1,31 @@
+name: SMEI Zone Sheet Scanner
+on:
+  schedule:
+    - cron: '30 5 * * 1-5'   # 11:00 AM IST
+    - cron: '0 8 * * 1-5'    # 1:30 PM IST
+    - cron: '30 10 * * 1-5'  # 4:00 PM IST
+  workflow_dispatch:
+
+jobs:
+  run-scanner:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Libraries
+        run: pip install smartapi-python pyotp pandas numpy requests logzero websocket-client beautifulsoup4
+      - name: Run Scanner
+        env:
+          ANGEL_API_KEY: ${{ secrets.ANGEL_API_KEY }}
+          ANGEL_CLIENT_ID: ${{ secrets.ANGEL_CLIENT_ID }}
+          ANGEL_MPIN: ${{ secrets.ANGEL_MPIN }}
+          ANGEL_TOTP_SECRET: ${{ secrets.ANGEL_TOTP_SECRET }}
+          SHEET_WEBHOOK: ${{ secrets.SHEET_WEBHOOK }}
+          SHEET_SECRET_KEY: ${{ secrets.SHEET_SECRET_KEY }}
+          SCREENER_URL: ${{ secrets.SCREENER_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python angel_zone_scanner.py
