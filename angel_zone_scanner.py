@@ -127,7 +127,7 @@ def scan(df, sym, tf, inv=False):
     ts = df["timestamp"].to_numpy()
     
     prev_c = np.empty_like(c)
-    prev_c = o
+    prev_c[0] = o[0]
     prev_c[1:] = c[:-1]
     
     rng = np.where((h - l) == 0, 0.0001, h - l)
