@@ -126,16 +126,17 @@ def scan(df, sym, tf, inv=False):
     v = df["volume"].to_numpy()
     ts = df["timestamp"].to_numpy()
     
-    prev_c = np.roll(c, 1)
+    # सही True Range (TR) और ATR (14) कैलकुलेशन
+    prev_c = np.empty_like(c)
     prev_c[0] = o[0]
+    prev_c[1:] = c[:-1]
     
     rng = np.where((h - l) == 0, 0.0001, h - l)
     true_rng = np.maximum(h - l, np.maximum(np.abs(h - prev_c), np.abs(l - prev_c)))
     atr = pd.Series(true_rng).ewm(alpha=1/14, adjust=False).mean().to_numpy()
     
-    eff_body = np.maximum(np.abs(c - o), np.abs(c - prev_c))
-    body_ratio = np.abs(c - o) / rng
-    eff_ratio = eff_body / np.where(true_rng == 0, 0.0001, true_rng)
+    body = np.abs(c - o)
+    body_ratio = body / rng
     
     n = len(df)
     is_htf = tf in ["Daily", "Weekly", "Monthly"]
@@ -143,19 +144,20 @@ def scan(df, sym, tf, inv=False):
     
     idx = start_pos
     while idx < n - 2:
-        # 1. LEG-IN (idx-1): मजबूत कैंडल + TR > ATR होना ज़रूरी
-        if (eff_ratio[idx-1] < 0.55 and body_ratio[idx-1] < 0.55) or not (true_rng[idx-1] > atr[idx-1]):
+        # 1. LEG-IN (idx-1): स्पष्ट Exciting कैंडल (Body >= 55% और TR > ATR)
+        if body_ratio[idx-1] < 0.55 or true_rng[idx-1] <= atr[idx-1]:
             idx += 1
             continue
             
-        legin_size = true_rng[idx-1]
+        legin_rng = rng[idx-1]
         legin_vol = v[idx-1]
-        is_legin_bull = c[idx-1] > prev_c[idx-1] if abs(o[idx-1] - prev_c[idx-1]) > abs(c[idx-1] - o[idx-1]) else c[idx-1] > o[idx-1]
+        is_legin_bull = c[idx-1] > o[idx-1]
         
-        # 2. BASE CANDLES (1 से 3 कैंडल्स): छोटी कैंडल + TR < ATR होना ज़रूरी
+        # 2. BASE CANDLES (1 से 3 छोटी बोरिंग कैंडल्स - ऊपर या नीचे कहीं भी):
+        # बेस कैंडल Leg-in के 40% या उससे कम (<= 0.40) और TR < ATR होनी चाहिए
         base_count = 0
         for b in range(idx, min(idx + 3, n - 2)):
-            if body_ratio[b] <= 0.50 and rng[b] <= 0.50 * legin_size and (true_rng[b] < atr[b]):
+            if body_ratio[b] <= 0.50 and rng[b] <= 0.40 * legin_rng and true_rng[b] < atr[b]:
                 base_count += 1
             else:
                 break
@@ -168,15 +170,15 @@ def scan(df, sym, tf, inv=False):
         base_end = idx + base_count - 1
         base_high = np.max(h[base_start : base_end + 1])
         base_low = np.min(l[base_start : base_end + 1])
-        base_range = max(base_high - base_low, 0.0001)
+        max_single_base_rng = np.max(rng[base_start : base_end + 1])
         
-        # बेस का अधिकतम वॉल्यूम Leg-in के वॉल्यूम से कम होना चाहिए
+        # बेस का वॉल्यूम Leg-in से कम होना चाहिए
         max_base_vol = np.max(v[base_start : base_end + 1])
-        if not (max_base_vol < legin_vol):
+        if max_base_vol >= legin_vol:
             idx += 1
             continue
             
-        # 3. LEG-OUT (बेस के ठीक बाद 1 से 3 कैंडल्स): Gap सहित + TR > ATR होना ज़रूरी
+        # 3. LEG-OUT (1 से 3 मजबूत कैंडल्स - Gap-up / Gap-down सहित):
         legout_start = base_end + 1
         legout_count = 0
         direction = None
@@ -184,10 +186,9 @@ def scan(df, sym, tf, inv=False):
         for k in range(legout_start, min(legout_start + 3, n - 1)):
             is_gap_up = l[k] > base_high and c[k] >= o[k]
             is_gap_dn = h[k] < base_low and c[k] <= o[k]
-            is_strong = (eff_ratio[k] >= 0.60 or body_ratio[k] >= 0.60) and (true_rng[k] >= 1.8 * base_range)
-            has_volatility = true_rng[k] > atr[k]
+            is_strong = (body_ratio[k] >= 0.60) and (true_rng[k] > atr[k])
             
-            if not ((is_strong or is_gap_up or is_gap_dn) and has_volatility):
+            if not (is_strong or is_gap_up or is_gap_dn):
                 break
                 
             if (c[k] > o[k] and c[k] > base_high) or is_gap_up:
@@ -213,24 +214,25 @@ def scan(df, sym, tf, inv=False):
         if last_legout_idx >= n - 1:
             break
             
+        # इमेज नियम: Leg-in < Leg-out (Leg-out की चाल Leg-in से बड़ी और बेस के >= 3.5x होनी चाहिए)
+        if direction == "BULL":
+            total_legout_move = np.max(h[legout_start : last_legout_idx + 1]) - base_low
+        else:
+            total_legout_move = base_high - np.min(l[legout_start : last_legout_idx + 1])
+            
+        if not (total_legout_move > legin_rng and total_legout_move >= 3.5 * max_single_base_rng):
+            idx += 1
+            continue
+            
         # 4. VOLUME HIERARCHY: Base Volume < Leg-in Volume < Leg-out Volume
         legout_vol = np.max(v[legout_start : last_legout_idx + 1])
         if not (max_base_vol < legin_vol < legout_vol):
             idx += 1
             continue
             
-        if direction == "BULL":
-            total_move = np.max(h[legout_start : last_legout_idx + 1]) - base_low
-        else:
-            total_move = base_high - np.min(l[legout_start : last_legout_idx + 1])
-            
-        if total_move < 2.5 * base_range:
-            idx += 1
-            continue
-            
+        # 5. Proximal Line (Entry) और Freshness Check
         zt, entry_price = None, 0.0
         
-        # 5. Proximal Line (Entry) और All-Time Freshness Check
         if direction == "BULL":
             entry_price = round(float(np.max(np.maximum(o[base_start : base_end + 1], c[base_start : base_end + 1]))), 2)
             if np.min(l[last_legout_idx + 1:]) > entry_price:
@@ -363,3 +365,4 @@ for i, s in enumerate(alls, 1):
 
 flush_batch()
 print("SCAN COMPLETED!", flush=True)
+
