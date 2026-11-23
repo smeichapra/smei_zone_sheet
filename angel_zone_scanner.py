@@ -26,7 +26,7 @@ def flush_batch():
 
 def queue_item(item):
     BATCH_ITEMS.append(item)
-    if len(BATCH_ITEMS) >= 20:
+    if len(BATCH_ITEMS) >= 25:
         flush_batch()
 
 def login():
@@ -126,7 +126,6 @@ def scan(df, sym, tf, inv=False):
     v = df["volume"].to_numpy()
     ts = df["timestamp"].to_numpy()
     
-    # Gap-up / Gap-down सहित True Range (TR) और ATR (14) निकालें
     prev_c = np.roll(c, 1)
     prev_c[0] = o[0]
     
@@ -140,7 +139,6 @@ def scan(df, sym, tf, inv=False):
     
     n = len(df)
     is_htf = tf in ["Daily", "Weekly", "Monthly"]
-    # Daily, Weekly, Monthly पर पूरा इतिहास (All-Time), बाकी पर आखिरी 80 कैंडल्स
     start_pos = 15 if is_htf else max(15, n - 80)
     
     idx = start_pos
@@ -215,14 +213,12 @@ def scan(df, sym, tf, inv=False):
         if last_legout_idx >= n - 1:
             break
             
-        # 4. VOLUME HIERARCHY CHECK: Base Volume < Leg-in Volume < Leg-out Volume
-        # (Multi-Legout होने पर Leg-out का अधिकतम या औसत वॉल्यूम Leg-in से अधिक होना चाहिए)
+        # 4. VOLUME HIERARCHY: Base Volume < Leg-in Volume < Leg-out Volume
         legout_vol = np.max(v[legout_start : last_legout_idx + 1])
         if not (max_base_vol < legin_vol < legout_vol):
             idx += 1
             continue
             
-        # कुल Leg-out चाल बेस रेंज से कम से कम 2.5 गुना बड़ी होनी चाहिए
         if direction == "BULL":
             total_move = np.max(h[legout_start : last_legout_idx + 1]) - base_low
         else:
@@ -249,7 +245,6 @@ def scan(df, sym, tf, inv=False):
             idx += 1
             continue
             
-        # HTF पर 15% से ज़्यादा दूर के पुराने ज़ोन फ़िल्टर करें
         curr_price = float(c[-1])
         dist_pct = abs(curr_price - entry_price) / curr_price
         if is_htf and dist_pct > 0.15:
@@ -293,3 +288,78 @@ def scan(df, sym, tf, inv=False):
             
         idx = last_legout_idx + 1
 
+def brk(df_1d, sym):
+    if df_1d is None or len(df_1d) < 252:
+        return
+    df = df_1d.reset_index().copy()
+    df["vsma"] = df["volume"].rolling(20).mean()
+    pc = df["close"].shift(1)
+    df["tr"] = pd.concat([df["high"]-df["low"], (df["high"]-pc).abs(), (df["low"]-pc).abs()], axis=1).max(axis=1)
+    df["atr"] = df["tr"].ewm(alpha=1/14, adjust=False).mean()
+    
+    for i in range(-15, -1):
+        lc = df.iloc[i]
+        h52 = df.iloc[i-252:i]["high"].max()
+        ds = lc["timestamp"].strftime("%Y-%m-%d")
+        
+        if (lc["close"] > h52) and (lc["volume"] > 1.5*lc["vsma"]) and (lc["close"] > lc["open"]):
+            queue_item({
+                "time_frame": "Investing",
+                "stock": sym,
+                "legin_date": ds,
+                "zone_type": "52W High Breakout",
+                "is_multi": False,
+                "is_single_base": False,
+                "is_opp_base": False,
+                "entry_price": round(float(lc["close"]), 2)
+            })
+            
+        if (lc["atr"] < df.iloc[i-1]["atr"] < df.iloc[i-2]["atr"] < df.iloc[i-3]["atr"]) and (lc["close"] > df.iloc[i-20:i]["high"].max()) and (lc["volume"] > 1.3*lc["vsma"]):
+            queue_item({
+                "time_frame": "Investing",
+                "stock": sym,
+                "legin_date": ds,
+                "zone_type": "VCP Breakout",
+                "is_multi": False,
+                "is_single_base": False,
+                "is_opp_base": False,
+                "entry_price": round(float(lc["close"]), 2)
+            })
+
+api, smap, n500, scr = login(), get_tokens(), get_n500(), get_scr()
+alls = n500.union(scr)
+print(f"Scanning {len(alls)} stocks for SUPERIOR FRESH zones...", flush=True)
+
+for i, s in enumerate(alls, 1):
+    tk = smap.get(s)
+    if not tk:
+        continue
+    try:
+        if s in n500:
+            d1 = candles(api, tk, "ONE_MINUTE", 10)
+            if d1 is not None:
+                for r, l in [("3min","3m"), ("5min","5m"), ("15min","15m"), ("2h","120m")]:
+                    scan(resamp(d1, r, "9h15min"), s, l, False)
+            time.sleep(0.20)
+            
+        dd1 = candles(api, tk, "ONE_DAY", 1200)
+        if dd1 is not None:
+            dd, dw, dm = dd1.reset_index(), resamp(dd1, "W-FRI"), resamp(dd1, "ME")
+            if s in n500:
+                scan(dd, s, "Daily", False)
+                scan(dw, s, "Weekly", False)
+                scan(dm, s, "Monthly", False)
+            if s in scr:
+                scan(dd, s, "Daily", True)
+                scan(dw, s, "Weekly", True)
+                brk(dd1, s)
+        time.sleep(0.20)
+        
+        if i % 50 == 0:
+            print(f"Done {i}/{len(alls)}", flush=True)
+    except Exception as e:
+        print(f"Err {s}: {e}", flush=True)
+        time.sleep(1)
+
+flush_batch()
+print("SCAN COMPLETED!", flush=True)
