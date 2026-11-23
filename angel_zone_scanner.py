@@ -83,12 +83,32 @@ def get_scr():
     print(f"Screener stocks: {len(syms)}")
     return syms
 
+
 def candles(api, tok, iv, days):
-    res = api.getCandleData({"exchange": "NSE", "symboltoken": str(tok), "interval": iv, "fromdate": (datetime.now()-timedelta(days=days)).strftime("%Y-%m-%d 09:15"), "todate": datetime.now().strftime("%Y-%m-%d %H:%M")})
-    if not res.get("status") or not res.get("data"): return None
-    df = pd.DataFrame(res["data"], columns=["timestamp", "open", "high", "low", "close", "volume"])
-    df["timestamp"] = pd.to_datetime(df["timestamp"])
-    return df.set_index("timestamp")
+    params = {
+        "exchange": "NSE",
+        "symboltoken": str(tok),
+        "interval": iv,
+        "fromdate": (datetime.now()-timedelta(days=days)).strftime("%Y-%m-%d 09:15"),
+        "todate": datetime.now().strftime("%Y-%m-%d %H:%M")
+    }
+    for attempt in range(3):
+        try:
+            res = api.getCandleData(params)
+            if res and res.get("status") and res.get("data"):
+                df = pd.DataFrame(res["data"], columns=["timestamp", "open", "high", "low", "close", "volume"])
+                df["timestamp"] = pd.to_datetime(df["timestamp"])
+                return df.set_index("timestamp")
+            if res and res.get("errorcode") == "AB1021":
+                time.sleep(3)
+                continue
+            return None
+        except Exception as e:
+            if "exceeding access rate" in str(e) or "Too many requests" in str(e):
+                time.sleep(3)
+                continue
+            return None
+    return None
 
 def resamp(df, rule, off=None):
     agg = {"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"}
@@ -106,17 +126,13 @@ def scan(df, sym, tf, inv=False):
     
     n = len(df)
     start_pos = max(15, n - 250)
-    # n - 2 तक लूप ताकि c3 और c4 (Multiple Leg-outs) और उसके बाद की टेस्टिंग चेक हो सके
     for idx in range(start_pos, n - 2):
         c1 = df.iloc[idx-2]  # Leg-in
         c2 = df.iloc[idx-1]  # Base Candle
         c3 = df.iloc[idx]    # Leg-out 1
-        c4 = df.iloc[idx+1]  # Leg-out 2 (Multiple Leg-out Confirmation)
+        c4 = df.iloc[idx+1]  # Leg-out 2
         
-        # 1. Leg-in और दोनों Leg-out कैंडल्स की बॉडी कम से कम 70% (>= 0.70) हो
         cond_exciting = (c1["body_ratio"] >= 0.70) and (c3["body_ratio"] >= 0.70) and (c4["body_ratio"] >= 0.70)
-        
-        # 2. Base Candle जितनी छोटी हो सके: बॉडी <= 35% और पूरा साइज Leg-in व Leg-out के 1/3 से भी छोटा
         cond_tiny_base = (
             (c2["body_ratio"] <= 0.35) and
             (c1["body"] >= 3.0 * c2["body"]) and
@@ -124,25 +140,20 @@ def scan(df, sym, tf, inv=False):
             (c1["volume"] >= 1.5 * c2["volume"]) and
             (c3["volume"] >= 2.0 * c2["volume"])
         )
-        
-        # 3. ATR नियम: Leg-in व Leg-out में हाई मोमेंटम और Base में शांत कैंडल
         cond_atr = (c1["tr"] > c1["atr"]) and (c3["tr"] > c3["atr"]) and (c2["atr"] > c2["tr"])
         
         if not (cond_exciting and cond_tiny_base and cond_atr):
             continue
             
-        # मल्टीपल Leg-out के बाद की सभी कैंडल्स (idx+2 से अंत तक)
         future_candles = df.iloc[idx+2:]
         is_c1_bull = c1["close"] > c1["open"]
         zt, entry_price = None, 0.0
         
-        # Demand Zone (RBR / DBR): दोनों Leg-out (c3 और c4) हरी हों
         if (c3["close"] > c3["open"]) and (c4["close"] > c4["open"]):
             entry_price = round(float(max(c2["open"], c2["close"])), 2)
             if future_candles["low"].min() > entry_price:
                 zt = "RBR" if is_c1_bull else "DBR"
                 
-        # Supply Zone (RBD / DBD): दोनों Leg-out (c3 और c4) लाल हों
         elif (c3["close"] < c3["open"]) and (c4["close"] < c4["open"]):
             entry_price = round(float(min(c2["open"], c2["close"])), 2)
             if future_candles["high"].max() < entry_price:
@@ -197,7 +208,7 @@ for i, s in enumerate(alls, 1):
             d1 = candles(api, tk, "ONE_MINUTE", 25)
             if d1 is not None:
                 for r, l in [("3min","3m"), ("5min","5m"), ("15min","15m"), ("2h","120m")]: scan(resamp(d1, r, "9h15min"), s, l, False)
-            time.sleep(0.35)
+            time.sleep(0.8)
         dd1 = candles(api, tk, "ONE_DAY", 1200)
         if dd1 is not None:
             dd, dw, dm = dd1.reset_index(), resamp(dd1, "W-FRI"), resamp(dd1, "ME")
@@ -205,11 +216,10 @@ for i, s in enumerate(alls, 1):
                 scan(dd, s, "Daily", False); scan(dw, s, "Weekly", False); scan(dm, s, "Monthly", False)
             if s in scr:
                 scan(dd, s, "Daily", True); scan(dw, s, "Weekly", True); brk(dd1, s)
-        time.sleep(0.35)
+        time.sleep(0.8)
         if i % 50 == 0: print(f"Done {i}/{len(alls)}")
     except Exception as e:
-        print(f"Err {s}: {e}"); time.sleep(1)
+        print(f"Err {s}: {e}"); time.sleep(2)
 
 flush_batch()
 print("ALL DONE!")
-
