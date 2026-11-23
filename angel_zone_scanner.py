@@ -123,44 +123,82 @@ def scan(df, sym, tf, inv=False):
     h = df["high"].to_numpy()
     l = df["low"].to_numpy()
     c = df["close"].to_numpy()
+    v = df["volume"].to_numpy()
     ts = df["timestamp"].to_numpy()
     
+    # Gap-up / Gap-down सहित True Range (TR) और ATR (14) निकालें
+    prev_c = np.roll(c, 1)
+    prev_c[0] = o[0]
+    
     rng = np.where((h - l) == 0, 0.0001, h - l)
-    body = np.abs(c - o)
-    body_ratio = body / rng
+    true_rng = np.maximum(h - l, np.maximum(np.abs(h - prev_c), np.abs(l - prev_c)))
+    atr = pd.Series(true_rng).ewm(alpha=1/14, adjust=False).mean().to_numpy()
+    
+    eff_body = np.maximum(np.abs(c - o), np.abs(c - prev_c))
+    body_ratio = np.abs(c - o) / rng
+    eff_ratio = eff_body / np.where(true_rng == 0, 0.0001, true_rng)
     
     n = len(df)
-    start_pos = max(15, n - 80)
+    is_htf = tf in ["Daily", "Weekly", "Monthly"]
+    # Daily, Weekly, Monthly पर पूरा इतिहास (All-Time), बाकी पर आखिरी 80 कैंडल्स
+    start_pos = 15 if is_htf else max(15, n - 80)
     
-    for idx in range(start_pos, n - 2):
-        # 1. LEG-IN (idx-1): Body >= 70%
-        if body_ratio[idx-1] < 0.70:
+    idx = start_pos
+    while idx < n - 2:
+        # 1. LEG-IN (idx-1): मजबूत कैंडल + TR > ATR होना ज़रूरी
+        if (eff_ratio[idx-1] < 0.55 and body_ratio[idx-1] < 0.55) or not (true_rng[idx-1] > atr[idx-1]):
+            idx += 1
             continue
             
-        legin_size = rng[idx-1]
-        base_size = rng[idx]
+        legin_size = true_rng[idx-1]
+        legin_vol = v[idx-1]
+        is_legin_bull = c[idx-1] > prev_c[idx-1] if abs(o[idx-1] - prev_c[idx-1]) > abs(c[idx-1] - o[idx-1]) else c[idx-1] > o[idx-1]
         
-        # 2. BASE (idx): Leg-in के साइज का 40% या कम
-        if base_size > 0.40 * legin_size or body_ratio[idx] > 0.50:
+        # 2. BASE CANDLES (1 से 3 कैंडल्स): छोटी कैंडल + TR < ATR होना ज़रूरी
+        base_count = 0
+        for b in range(idx, min(idx + 3, n - 2)):
+            if body_ratio[b] <= 0.50 and rng[b] <= 0.50 * legin_size and (true_rng[b] < atr[b]):
+                base_count += 1
+            else:
+                break
+                
+        if base_count == 0:
+            idx += 1
             continue
             
-        is_legin_bull = c[idx-1] > o[idx-1]
+        base_start = idx
+        base_end = idx + base_count - 1
+        base_high = np.max(h[base_start : base_end + 1])
+        base_low = np.min(l[base_start : base_end + 1])
+        base_range = max(base_high - base_low, 0.0001)
         
-        # 3. LEG-OUT (idx+1 से आगे): Body >= 70% + Multi-Legout सपोर्ट
+        # बेस का अधिकतम वॉल्यूम Leg-in के वॉल्यूम से कम होना चाहिए
+        max_base_vol = np.max(v[base_start : base_end + 1])
+        if not (max_base_vol < legin_vol):
+            idx += 1
+            continue
+            
+        # 3. LEG-OUT (बेस के ठीक बाद 1 से 3 कैंडल्स): Gap सहित + TR > ATR होना ज़रूरी
+        legout_start = base_end + 1
         legout_count = 0
         direction = None
         
-        for k in range(idx + 1, min(idx + 4, n - 1)):
-            if body_ratio[k] < 0.70:
+        for k in range(legout_start, min(legout_start + 3, n - 1)):
+            is_gap_up = l[k] > base_high and c[k] >= o[k]
+            is_gap_dn = h[k] < base_low and c[k] <= o[k]
+            is_strong = (eff_ratio[k] >= 0.60 or body_ratio[k] >= 0.60) and (true_rng[k] >= 1.8 * base_range)
+            has_volatility = true_rng[k] > atr[k]
+            
+            if not ((is_strong or is_gap_up or is_gap_dn) and has_volatility):
                 break
                 
-            if c[k] > o[k] and c[k] > h[idx]:
+            if (c[k] > o[k] and c[k] > base_high) or is_gap_up:
                 if direction in [None, "BULL"]:
                     direction = "BULL"
                     legout_count += 1
                 else:
                     break
-            elif c[k] < o[k] and c[k] < l[idx]:
+            elif (c[k] < o[k] and c[k] < base_low) or is_gap_dn:
                 if direction in [None, "BEAR"]:
                     direction = "BEAR"
                     legout_count += 1
@@ -170,49 +208,74 @@ def scan(df, sym, tf, inv=False):
                 break
                 
         if legout_count < 1:
+            idx += 1
             continue
             
-        last_legout_idx = idx + legout_count
+        last_legout_idx = legout_start + legout_count - 1
         if last_legout_idx >= n - 1:
+            break
+            
+        # 4. VOLUME HIERARCHY CHECK: Base Volume < Leg-in Volume < Leg-out Volume
+        # (Multi-Legout होने पर Leg-out का अधिकतम या औसत वॉल्यूम Leg-in से अधिक होना चाहिए)
+        legout_vol = np.max(v[legout_start : last_legout_idx + 1])
+        if not (max_base_vol < legin_vol < legout_vol):
+            idx += 1
             continue
             
+        # कुल Leg-out चाल बेस रेंज से कम से कम 2.5 गुना बड़ी होनी चाहिए
         if direction == "BULL":
-            total_legout_move = np.max(h[idx+1 : last_legout_idx+1]) - l[idx]
+            total_move = np.max(h[legout_start : last_legout_idx + 1]) - base_low
         else:
-            total_legout_move = h[idx] - np.min(l[idx+1 : last_legout_idx+1])
+            total_move = base_high - np.min(l[legout_start : last_legout_idx + 1])
             
-        # 2-1-3 शर्त: Leg-out सबसे बड़ा (Leg-in से बड़ा और Base का >= 3x)
-        if not (total_legout_move > legin_size and total_legout_move >= 3.0 * base_size):
+        if total_move < 2.5 * base_range:
+            idx += 1
             continue
             
         zt, entry_price = None, 0.0
         
-        # 4. Proximal Line (Entry) और Freshness Check
+        # 5. Proximal Line (Entry) और All-Time Freshness Check
         if direction == "BULL":
-            entry_price = round(float(max(o[idx], c[idx])), 2)
+            entry_price = round(float(np.max(np.maximum(o[base_start : base_end + 1], c[base_start : base_end + 1]))), 2)
             if np.min(l[last_legout_idx + 1:]) > entry_price:
                 zt = "RBR" if is_legin_bull else "DBR"
                 
         elif direction == "BEAR":
-            entry_price = round(float(min(o[idx], c[idx])), 2)
+            entry_price = round(float(np.min(np.minimum(o[base_start : base_end + 1], c[base_start : base_end + 1]))), 2)
             if np.max(h[last_legout_idx + 1:]) < entry_price:
                 zt = "RBD" if is_legin_bull else "DBD"
                 
         if not zt:
+            idx += 1
             continue
             
-        dt_obj = pd.Timestamp(ts[idx])
+        # HTF पर 15% से ज़्यादा दूर के पुराने ज़ोन फ़िल्टर करें
+        curr_price = float(c[-1])
+        dist_pct = abs(curr_price - entry_price) / curr_price
+        if is_htf and dist_pct > 0.15:
+            idx += 1
+            continue
+            
+        is_single_base = (base_count == 1)
+        if direction == "BULL":
+            is_opp_base = bool(np.any(c[base_start : base_end + 1] < o[base_start : base_end + 1]))
+        else:
+            is_opp_base = bool(np.any(c[base_start : base_end + 1] > o[base_start : base_end + 1]))
+            
+        dt_obj = pd.Timestamp(ts[idx-1])
         is_multi = legout_count >= 2
         tag = f"Multi-Legout ({legout_count})" if is_multi else "Single-Legout"
-        print(f"2-1-3 ZONE [{tf}] {sym} -> {zt} [{tag}] @ {entry_price}", flush=True)
+        print(f"A++ ZONE [{tf}] {sym} -> {zt} [{tag}, {base_count}B, Opp:{is_opp_base}] @ {entry_price}", flush=True)
         
         if not inv:
             queue_item({
-                "zone_id": f"{sym}-{int(entry_price)}-{tf}",
+                "zone_id": f"{sym}-{int(entry_price)}-{tf}-{dt_obj.strftime('%Y-%m-%d')}",
                 "stock": sym,
                 "legin_date": dt_obj.strftime("%Y-%m-%d %H:%M"),
                 "zone_type": zt,
                 "is_multi": is_multi,
+                "is_single_base": is_single_base,
+                "is_opp_base": is_opp_base,
                 "time_frame": tf,
                 "entry_price": entry_price
             })
@@ -223,77 +286,10 @@ def scan(df, sym, tf, inv=False):
                 "legin_date": dt_obj.strftime("%Y-%m-%d"),
                 "zone_type": f"{tf} {zt}",
                 "is_multi": is_multi,
+                "is_single_base": is_single_base,
+                "is_opp_base": is_opp_base,
                 "entry_price": entry_price
             })
-
-def brk(df_1d, sym):
-    if df_1d is None or len(df_1d) < 252:
-        return
-    df = df_1d.reset_index().copy()
-    df["vsma"] = df["volume"].rolling(20).mean()
-    pc = df["close"].shift(1)
-    df["tr"] = pd.concat([df["high"]-df["low"], (df["high"]-pc).abs(), (df["low"]-pc).abs()], axis=1).max(axis=1)
-    df["atr"] = df["tr"].ewm(alpha=1/14, adjust=False).mean()
-    
-    for i in range(-15, -1):
-        lc = df.iloc[i]
-        h52 = df.iloc[i-252:i]["high"].max()
-        ds = lc["timestamp"].strftime("%Y-%m-%d")
-        
-        if (lc["close"] > h52) and (lc["volume"] > 1.5*lc["vsma"]) and (lc["close"] > lc["open"]):
-            queue_item({
-                "time_frame": "Investing",
-                "stock": sym,
-                "legin_date": ds,
-                "zone_type": "52W High Breakout",
-                "is_multi": False,
-                "entry_price": round(float(lc["close"]), 2)
-            })
             
-        if (lc["atr"] < df.iloc[i-1]["atr"] < df.iloc[i-2]["atr"] < df.iloc[i-3]["atr"]) and (lc["close"] > df.iloc[i-20:i]["high"].max()) and (lc["volume"] > 1.3*lc["vsma"]):
-            queue_item({
-                "time_frame": "Investing",
-                "stock": sym,
-                "legin_date": ds,
-                "zone_type": "VCP Breakout",
-                "is_multi": False,
-                "entry_price": round(float(lc["close"]), 2)
-            })
+        idx = last_legout_idx + 1
 
-api, smap, n500, scr = login(), get_tokens(), get_n500(), get_scr()
-alls = n500.union(scr)
-print(f"Scanning {len(alls)} stocks for 2-1-3 FRESH zones...", flush=True)
-
-for i, s in enumerate(alls, 1):
-    tk = smap.get(s)
-    if not tk:
-        continue
-    try:
-        if s in n500:
-            d1 = candles(api, tk, "ONE_MINUTE", 10)
-            if d1 is not None:
-                for r, l in [("3min","3m"), ("5min","5m"), ("15min","15m"), ("2h","120m")]:
-                    scan(resamp(d1, r, "9h15min"), s, l, False)
-            time.sleep(0.20)
-            
-        dd1 = candles(api, tk, "ONE_DAY", 1000)
-        if dd1 is not None:
-            dd, dw, dm = dd1.reset_index(), resamp(dd1, "W-FRI"), resamp(dd1, "ME")
-            if s in n500:
-                scan(dd, s, "Daily", False)
-                scan(dw, s, "Weekly", False)
-                scan(dm, s, "Monthly", False)
-            if s in scr:
-                scan(dd, s, "Daily", True)
-                scan(dw, s, "Weekly", True)
-                brk(dd1, s)
-        time.sleep(0.20)
-        
-        if i % 50 == 0:
-            print(f"Done {i}/{len(alls)}", flush=True)
-    except Exception as e:
-        print(f"Err {s}: {e}", flush=True)
-        time.sleep(1)
-
-flush_batch()
-print("SCAN COMPLETED!", flush=True)
