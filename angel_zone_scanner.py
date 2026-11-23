@@ -18,7 +18,7 @@ def flush_batch():
     if not BATCH_ITEMS:
         return
     try:
-        r = requests.post(HOOK, json={"secret_key": SKEY, "batch": BATCH_ITEMS}, timeout=30)
+        r = requests.post(HOOK, json={"secret_key": SKEY, "batch": BATCH_ITEMS}, timeout=45)
         print(f"Sheet Batch Response ({len(BATCH_ITEMS)} items): {r.text}", flush=True)
     except Exception as e:
         print(f"Sheet Send Error: {e}", flush=True)
@@ -68,17 +68,20 @@ def get_n500():
     return set()
 
 def get_scr():
-    if not SURL: return set()
+    if not SURL:
+        return set()
     syms, p = set(), 1
     while True:
         r = requests.get(f"{SURL}{'&' if '?' in SURL else '?'}page={p}", headers={"User-Agent": "Mozilla/5.0"}, timeout=15)
         t = BeautifulSoup(r.text, "html.parser").find("table", class_="data-table")
-        if not t or len(t.find_all("tr")) <= 1: break
+        if not t or len(t.find_all("tr")) <= 1:
+            break
         for row in t.find_all("tr")[1:]:
             a = row.find("a")
             if a and "/company/" in a["href"]:
                 pts = [x for x in a["href"].split("/") if x]
-                if len(pts) >= 2: syms.add(pts[1].strip())
+                if len(pts) >= 2:
+                    syms.add(pts[1].strip())
         p += 1
     print(f"Screener stocks: {len(syms)}", flush=True)
     return syms
@@ -113,7 +116,8 @@ def resamp(df, rule, off=None):
     agg = {"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"}
     return (df.resample(rule, origin="start_day", offset=off).agg(agg) if off else df.resample(rule).agg(agg)).dropna().reset_index()
 def scan(df, sym, tf, inv=False):
-    if df is None or len(df) < 20: return
+    if df is None or len(df) < 20:
+        return
     
     o = df["open"].to_numpy()
     h = df["high"].to_numpy()
@@ -136,7 +140,7 @@ def scan(df, sym, tf, inv=False):
         legin_size = rng[idx-1]
         base_size = rng[idx]
         
-        # 2. BASE (idx): Leg-in के साइज का 40% या कम (Leg-in >= 2.5x Base)
+        # 2. BASE (idx): Leg-in के साइज का 40% या कम
         if base_size > 0.40 * legin_size or body_ratio[idx] > 0.50:
             continue
             
@@ -223,7 +227,8 @@ def scan(df, sym, tf, inv=False):
             })
 
 def brk(df_1d, sym):
-    if df_1d is None or len(df_1d) < 252: return
+    if df_1d is None or len(df_1d) < 252:
+        return
     df = df_1d.reset_index().copy()
     df["vsma"] = df["volume"].rolling(20).mean()
     pc = df["close"].shift(1)
@@ -261,14 +266,15 @@ print(f"Scanning {len(alls)} stocks for 2-1-3 FRESH zones...", flush=True)
 
 for i, s in enumerate(alls, 1):
     tk = smap.get(s)
-    if not tk: continue
+    if not tk:
+        continue
     try:
         if s in n500:
             d1 = candles(api, tk, "ONE_MINUTE", 10)
             if d1 is not None:
                 for r, l in [("3min","3m"), ("5min","5m"), ("15min","15m"), ("2h","120m")]:
                     scan(resamp(d1, r, "9h15min"), s, l, False)
-            time.sleep(0.35)
+            time.sleep(0.20)
             
         dd1 = candles(api, tk, "ONE_DAY", 1000)
         if dd1 is not None:
@@ -281,9 +287,9 @@ for i, s in enumerate(alls, 1):
                 scan(dd, s, "Daily", True)
                 scan(dw, s, "Weekly", True)
                 brk(dd1, s)
-        time.sleep(0.35)
+        time.sleep(0.20)
         
-        if i % 50 == 0: 
+        if i % 50 == 0:
             print(f"Done {i}/{len(alls)}", flush=True)
     except Exception as e:
         print(f"Err {s}: {e}", flush=True)
