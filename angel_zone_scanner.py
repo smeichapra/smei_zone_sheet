@@ -13,9 +13,6 @@ SURL = (os.environ.get("SCREENER_URL") or "").strip()
 
 BATCH_ITEMS = []
 
-def tv_link(sym):
-    return f'=HYPERLINK("https://tradingview.com:{sym}", "{sym}")'
-
 def flush_batch():
     global BATCH_ITEMS
     if not BATCH_ITEMS:
@@ -122,67 +119,103 @@ def scan(df, sym, tf, inv=False):
     h = df["high"].to_numpy()
     l = df["low"].to_numpy()
     c = df["close"].to_numpy()
-    v = df["volume"].to_numpy()
     ts = df["timestamp"].to_numpy()
     
     rng = np.where((h - l) == 0, 0.0001, h - l)
-    pc = np.roll(c, 1)
-    pc[0] = c[0]
-    tr = np.maximum(h - l, np.maximum(np.abs(h - pc), np.abs(l - pc)))
-    
-    atr = pd.Series(tr).ewm(alpha=1/14, adjust=False).mean().to_numpy()
     body = np.abs(c - o)
     body_ratio = body / rng
     
     n = len(df)
-    start_pos = max(15, n - 250)
+    start_pos = max(15, n - 80)
     
     for idx in range(start_pos, n - 2):
-        if not (body_ratio[idx-2] >= 0.70 and body_ratio[idx] >= 0.70 and body_ratio[idx+1] >= 0.70):
+        # 1. LEG-IN (idx-1): Body >= 70% होनी चाहिए
+        if body_ratio[idx-1] < 0.70:
             continue
             
-        b2 = body[idx-1]
-        v2 = v[idx-1]
-        if not (body_ratio[idx-1] <= 0.35 and body[idx-2] >= 3.0 * b2 and body[idx] >= 3.0 * b2 and v[idx-2] >= 1.5 * v2 and v[idx] >= 2.0 * v2):
+        legin_size = rng[idx-1]
+        base_size = rng[idx]
+        
+        # 2. BASE (idx): Leg-in के साइज का 40% या कम (Leg-in >= 2.5x Base)
+        if base_size > 0.40 * legin_size or body_ratio[idx] > 0.50:
             continue
             
-        if not (tr[idx-2] > atr[idx-2] and tr[idx] > atr[idx] and atr[idx-1] > tr[idx-1]):
+        is_legin_bull = c[idx-1] > o[idx-1]
+        
+        # 3. LEG-OUT (idx+1 से आगे): Body >= 70% + Multi-Legout सपोर्ट
+        legout_count = 0
+        direction = None
+        
+        for k in range(idx + 1, min(idx + 4, n - 1)):
+            if body_ratio[k] < 0.70:
+                break
+                
+            if c[k] > o[k] and c[k] > h[idx]:
+                if direction in [None, "BULL"]:
+                    direction = "BULL"
+                    legout_count += 1
+                else:
+                    break
+            elif c[k] < o[k] and c[k] < l[idx]:
+                if direction in [None, "BEAR"]:
+                    direction = "BEAR"
+                    legout_count += 1
+                else:
+                    break
+            else:
+                break
+                
+        if legout_count < 1:
             continue
             
-        is_c1_bull = c[idx-2] > o[idx-2]
+        last_legout_idx = idx + legout_count
+        if last_legout_idx >= n - 1:
+            continue
+            
+        if direction == "BULL":
+            total_legout_move = np.max(h[idx+1 : last_legout_idx+1]) - l[idx]
+        else:
+            total_legout_move = h[idx] - np.min(l[idx+1 : last_legout_idx+1])
+            
+        # 2-1-3 शर्त: Leg-out सबसे बड़ा होना चाहिए (Leg-in से बड़ा और Base का कम से कम 3 गुना)
+        if not (total_legout_move > legin_size and total_legout_move >= 3.0 * base_size):
+            continue
+            
         zt, entry_price = None, 0.0
         
-        if c[idx] > o[idx] and c[idx+1] > o[idx+1]:
-            entry_price = round(float(max(o[idx-1], c[idx-1])), 2)
-            if np.min(l[idx+2:]) > entry_price:
-                zt = "RBR" if is_c1_bull else "DBR"
+        # 4. Proximal Line (Entry) और Freshness Check
+        if direction == "BULL":
+            entry_price = round(float(max(o[idx], c[idx])), 2)
+            if np.min(l[last_legout_idx + 1:]) > entry_price:
+                zt = "RBR" if is_legin_bull else "DBR"
                 
-        elif c[idx] < o[idx] and c[idx+1] < o[idx+1]:
-            entry_price = round(float(min(o[idx-1], c[idx-1])), 2)
-            if np.max(h[idx+2:]) < entry_price:
-                zt = "RBD" if is_c1_bull else "DBD"
+        elif direction == "BEAR":
+            entry_price = round(float(min(o[idx], c[idx])), 2)
+            if np.max(h[last_legout_idx + 1:]) < entry_price:
+                zt = "RBD" if is_legin_bull else "DBD"
                 
         if not zt:
             continue
             
-        dt_obj = pd.Timestamp(ts[idx-2])
-        print(f"A+ MULTI-LEGOUT [{tf}] {sym} -> {zt} @ {entry_price}", flush=True)
+        dt_obj = pd.Timestamp(ts[idx])
+        tag = f"Multi-Legout ({legout_count})" if legout_count >= 2 else "Single-Legout"
+        print(f"2-1-3 ZONE [{tf}] {sym} -> {zt} [{tag}] @ {entry_price}", flush=True)
         
         if not inv:
             queue_item({
                 "zone_id": f"{sym}-{int(entry_price)}-{tf}",
-                "stock": tv_link(sym),
+                "stock": sym,
                 "legin_date": dt_obj.strftime("%Y-%m-%d %H:%M"),
-                "zone_type": zt,
+                "zone_type": f"{zt} ({legout_count}L)",
                 "time_frame": tf,
                 "entry_price": entry_price
             })
         if inv and zt in ["RBR", "DBR"]:
             queue_item({
                 "time_frame": "Investing",
-                "stock": tv_link(sym),
+                "stock": sym,
                 "legin_date": dt_obj.strftime("%Y-%m-%d"),
-                "zone_type": f"{tf} {zt} (Multi-Legout)",
+                "zone_type": f"{tf} {zt} [{tag}]",
                 "entry_price": entry_price
             })
 
@@ -202,7 +235,7 @@ def brk(df_1d, sym):
         if (lc["close"] > h52) and (lc["volume"] > 1.5*lc["vsma"]) and (lc["close"] > lc["open"]):
             queue_item({
                 "time_frame": "Investing",
-                "stock": tv_link(sym),
+                "stock": sym,
                 "legin_date": ds,
                 "zone_type": "52W High Breakout",
                 "entry_price": round(float(lc["close"]), 2)
@@ -211,7 +244,7 @@ def brk(df_1d, sym):
         if (lc["atr"] < df.iloc[i-1]["atr"] < df.iloc[i-2]["atr"] < df.iloc[i-3]["atr"]) and (lc["close"] > df.iloc[i-20:i]["high"].max()) and (lc["volume"] > 1.3*lc["vsma"]):
             queue_item({
                 "time_frame": "Investing",
-                "stock": tv_link(sym),
+                "stock": sym,
                 "legin_date": ds,
                 "zone_type": "VCP Breakout",
                 "entry_price": round(float(lc["close"]), 2)
@@ -219,7 +252,7 @@ def brk(df_1d, sym):
 
 api, smap, n500, scr = login(), get_tokens(), get_n500(), get_scr()
 alls = n500.union(scr)
-print(f"Scanning {len(alls)} stocks for A+ MULTI-LEGOUT FRESH zones...", flush=True)
+print(f"Scanning {len(alls)} stocks for 2-1-3 FRESH zones...", flush=True)
 
 for i, s in enumerate(alls, 1):
     tk = smap.get(s)
