@@ -26,7 +26,7 @@ def flush_batch():
 
 def queue_item(item):
     BATCH_ITEMS.append(item)
-    if len(BATCH_ITEMS) >= 50:
+    if len(BATCH_ITEMS) >= 20:
         flush_batch()
 
 def login():
