@@ -10,12 +10,13 @@ on:
 jobs:
   run-scanner:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: pip install smartapi-python pyotp pandas numpy requests logzero websocket-client beautifulsoup4
+      - run: pip install smartapi-python pyotp pandas numpy requests logzero beautifulsoup4
       - env:
           ANGEL_API_KEY: ${{ secrets.ANGEL_API_KEY }}
           ANGEL_CLIENT_ID: ${{ secrets.ANGEL_CLIENT_ID }}
