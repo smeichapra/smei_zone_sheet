@@ -129,7 +129,7 @@ def scan(df, sym, tf, inv=False):
     start_pos = max(15, n - 80)
     
     for idx in range(start_pos, n - 2):
-        # 1. LEG-IN (idx-1): Body >= 70% होनी चाहिए
+        # 1. LEG-IN (idx-1): Body >= 70%
         if body_ratio[idx-1] < 0.70:
             continue
             
@@ -177,7 +177,7 @@ def scan(df, sym, tf, inv=False):
         else:
             total_legout_move = h[idx] - np.min(l[idx+1 : last_legout_idx+1])
             
-        # 2-1-3 शर्त: Leg-out सबसे बड़ा होना चाहिए (Leg-in से बड़ा और Base का कम से कम 3 गुना)
+        # 2-1-3 शर्त: Leg-out सबसे बड़ा (Leg-in से बड़ा और Base का >= 3x)
         if not (total_legout_move > legin_size and total_legout_move >= 3.0 * base_size):
             continue
             
@@ -198,7 +198,8 @@ def scan(df, sym, tf, inv=False):
             continue
             
         dt_obj = pd.Timestamp(ts[idx])
-        tag = f"Multi-Legout ({legout_count})" if legout_count >= 2 else "Single-Legout"
+        is_multi = legout_count >= 2
+        tag = f"Multi-Legout ({legout_count})" if is_multi else "Single-Legout"
         print(f"2-1-3 ZONE [{tf}] {sym} -> {zt} [{tag}] @ {entry_price}", flush=True)
         
         if not inv:
@@ -206,7 +207,8 @@ def scan(df, sym, tf, inv=False):
                 "zone_id": f"{sym}-{int(entry_price)}-{tf}",
                 "stock": sym,
                 "legin_date": dt_obj.strftime("%Y-%m-%d %H:%M"),
-                "zone_type": f"{zt} ({legout_count}L)",
+                "zone_type": zt,
+                "is_multi": is_multi,
                 "time_frame": tf,
                 "entry_price": entry_price
             })
@@ -215,7 +217,8 @@ def scan(df, sym, tf, inv=False):
                 "time_frame": "Investing",
                 "stock": sym,
                 "legin_date": dt_obj.strftime("%Y-%m-%d"),
-                "zone_type": f"{tf} {zt} [{tag}]",
+                "zone_type": f"{tf} {zt}",
+                "is_multi": is_multi,
                 "entry_price": entry_price
             })
 
@@ -238,6 +241,7 @@ def brk(df_1d, sym):
                 "stock": sym,
                 "legin_date": ds,
                 "zone_type": "52W High Breakout",
+                "is_multi": False,
                 "entry_price": round(float(lc["close"]), 2)
             })
             
@@ -247,6 +251,7 @@ def brk(df_1d, sym):
                 "stock": sym,
                 "legin_date": ds,
                 "zone_type": "VCP Breakout",
+                "is_multi": False,
                 "entry_price": round(float(lc["close"]), 2)
             })
 
