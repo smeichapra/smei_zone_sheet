@@ -81,7 +81,7 @@ def get_scr():
             if a and "/company/" in a["href"]:
                 pts = [x for x in a["href"].split("/") if x]
                 if len(pts) >= 2:
-                    syms.add(pts.strip())
+                    syms.add(pts[1].strip())
         p += 1
     print(f"Screener stocks: {len(syms)}", flush=True)
     return syms
