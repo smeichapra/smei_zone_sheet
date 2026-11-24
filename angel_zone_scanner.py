@@ -11,7 +11,7 @@ HOOK = (os.environ.get("SHEET_WEBHOOK") or "").strip()
 SKEY = (os.environ.get("SHEET_SECRET_KEY") or "").strip()
 SURL = (os.environ.get("SCREENER_URL") or "").strip()
 
-BATCH_ITEMS = []
+BATCH_ITEMS = list()
 
 def flush_batch():
     global BATCH_ITEMS
@@ -22,7 +22,7 @@ def flush_batch():
         print(f"Sheet Batch Response ({len(BATCH_ITEMS)} items): {r.text}", flush=True)
     except Exception as e:
         print(f"Sheet Send Error: {e}", flush=True)
-    BATCH_ITEMS = []
+    BATCH_ITEMS = list()
 
 SEEN_KEYS = set()
 
@@ -165,7 +165,7 @@ def scan(df, sym, tf):
     
     n = len(df)
     is_htf = tf in ["Daily", "Weekly", "Monthly"]
-    start_pos = 15 if is_htf else max(15, n - 80)
+    start_pos = 15 if is_htf else max(15, n - 500)
     
     idx = start_pos
     while idx < n - 2:
@@ -202,6 +202,7 @@ def scan(df, sym, tf):
             if nb < n and body_ratio[nb] <= 0.50 and rng[nb] <= BASE_MAX_RANGE_RATIO * legin_rng and true_rng[nb] < atr[nb]:
                 idx += 1
                 continue
+
         base_high = np.max(h[base_start : base_end + 1])
         base_low = np.min(l[base_start : base_end + 1])
         max_single_base_rng = np.max(rng[base_start : base_end + 1])
@@ -297,10 +298,9 @@ def scan(df, sym, tf):
             continue
             
         zt, entry_price, sl_price, target_price = None, 0.0, 0.0, 0.0
-
         is_reversal = (direction == "BULL" and not is_legin_bull) or (direction == "BEAR" and is_legin_bull)
         sl_from = (idx - 1) if is_reversal else base_start
-
+        
         if direction == "BULL":
             entry_price = round(float(np.max(np.maximum(o[base_start : base_end + 1], c[base_start : base_end + 1]))), 2)
             sl_price = round(float(np.min(l[sl_from : last_legout_idx + 1])), 2)
@@ -357,11 +357,7 @@ def scan(df, sym, tf):
             date_style = "BOLD" if is_opp_base else "ITALIC"
             
         is_multi = legout_count >= 2
-
-        if direction == "BULL":
-            is_gap = bool(o[legout_start] > h[base_end])
-        else:
-            is_gap = bool(o[legout_start] < l[base_end])
+        is_gap = bool(o[legout_start] > h[base_end]) if direction == "BULL" else bool(o[legout_start] < l[base_end])
         zlabel = zt + (" ⚡Gap" if is_gap else "")
 
         special_base = all(
@@ -392,14 +388,41 @@ def scan(df, sym, tf):
         idx = last_legout_idx + 1
 
 def brk(df_1d, sym):
-    if df_1d is None or len(df_1d) < 252:
+    if df_1d is None or len(df_1d) < 5:
         return
     df = df_1d.reset_index().copy()
     df["vsma"] = df["volume"].rolling(20).mean()
+    df["dma50"] = df["close"].rolling(50).mean()
+    df["dma200"] = df["close"].rolling(200).mean()
     pc = df["close"].shift(1)
     df["tr"] = pd.concat([df["high"]-df["low"], (df["high"]-pc).abs(), (df["low"]-pc).abs()], axis=1).max(axis=1)
     df["atr"] = df["tr"].ewm(alpha=1/14, adjust=False).mean()
-    
+
+    # 1. SMEI_Investing ke sabhi 16 stocks (CMP + 50 DMA + 200 DMA ke saath)
+    last_row = df.iloc[-1]
+    today_ds = last_row["timestamp"].strftime("%Y-%m-%d")
+    cmp_val = round(float(last_row["close"]), 2)
+    d50 = round(float(last_row["dma50"]), 1) if pd.notna(last_row["dma50"]) else "N/A"
+    d200 = round(float(last_row["dma200"]), 1) if pd.notna(last_row["dma200"]) else "N/A"
+
+    queue_item({
+        "time_frame": "Investing",
+        "stock": sym,
+        "legin_date": today_ds,
+        "date_style": "NORMAL",
+        "zone_type": f"SMEI Screen (50D: {d50} | 200D: {d200})",
+        "is_multi": False,
+        "is_single_base": False,
+        "is_opp_base": False,
+        "entry_price": cmp_val,
+        "sl_price": "",
+        "target_price": ""
+    })
+
+    # 2. 52W High Breakout & VCP Breakout
+    if len(df) < 252:
+        return
+
     for i in range(-15, -1):
         lc = df.iloc[i]
         h52 = df.iloc[i-252:i]["high"].max()
@@ -435,7 +458,6 @@ def brk(df_1d, sym):
                 "target_price": ""
             })
 
-# ---------------- HISTORY TRACKER ----------------
 INTRADAY_TFS = {"3m": "3min", "5m": "5min", "15m": "15min", "120m": "2h"}
 TRACK_INTRADAY_DAYS = 29
 
@@ -484,18 +506,18 @@ def eval_record(df, rec):
 def track_history(api, smap):
     try:
         r = requests.get(HOOK, params={"secret_key": SKEY, "action": "open"}, timeout=60)
-        records = r.json().get("records", [])
+        records = r.json().get("records", list())
     except Exception as e:
         print(f"History fetch error: {e}", flush=True)
         return
     if not records:
         print("History: koi open record nahi", flush=True)
         return
-    by_stock = {}
+    by_stock = dict()
     for rec in records:
-        by_stock.setdefault(rec["stock"], []).append(rec)
+        by_stock.setdefault(rec["stock"], list()).append(rec)
 
-    updates = []
+    updates = list()
     for sym, recs in by_stock.items():
         tk = smap.get(sym)
         if not tk:
@@ -505,7 +527,7 @@ def track_history(api, smap):
             need_htf = any(x["time_frame"] not in INTRADAY_TFS for x in recs)
             d1 = candles(api, tk, "ONE_MINUTE", TRACK_INTRADAY_DAYS) if need_intra else None
             time.sleep(0.20)
-            dd1 = candles(api, tk, "ONE_DAY", 1200) if need_htf else None
+            dd1 = candles(api, tk, "ONE_DAY", 1500) if need_htf else None
             time.sleep(0.20)
             for rec in recs:
                 df = tf_frame(d1, dd1, rec["time_frame"])
@@ -536,13 +558,13 @@ for i, s in enumerate(alls, 1):
         continue
     try:
         if s in n500:
-            d1 = candles(api, tk, "ONE_MINUTE", 10)
+            d1 = candles(api, tk, "ONE_MINUTE", 29)
             if d1 is not None:
                 for r, l in [("3min","3m"), ("5min","5m"), ("15min","15m"), ("2h","120m")]:
                     scan(resamp(d1, r, "9h15min"), s, l)
             time.sleep(0.20)
             
-        dd1 = candles(api, tk, "ONE_DAY", 1200)
+        dd1 = candles(api, tk, "ONE_DAY", 1500)
         if dd1 is not None:
             if s in n500:
                 dd, dw, dm = dd1.reset_index(), resamp(dd1, "W-FRI"), resamp(dd1, "ME")
