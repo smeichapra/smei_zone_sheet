@@ -24,9 +24,16 @@ def flush_batch():
         print(f"Sheet Send Error: {e}", flush=True)
     BATCH_ITEMS = []
 
+SEEN_KEYS = set()
+
 def queue_item(item):
+    # Same run me duplicate item dubara queue na ho
+    key = item.get("zone_id") or "|".join(str(item.get(k, "")) for k in ("time_frame", "stock", "legin_date", "zone_type", "entry_price"))
+    if key in SEEN_KEYS:
+        return
+    SEEN_KEYS.add(key)
     BATCH_ITEMS.append(item)
-    if len(BATCH_ITEMS) >= 20:
+    if len(BATCH_ITEMS) >= 25:
         flush_batch()
 
 def login():
@@ -115,6 +122,40 @@ def candles(api, tok, iv, days):
 def resamp(df, rule, off=None):
     agg = {"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"}
     return (df.resample(rule, origin="start_day", offset=off).agg(agg) if off else df.resample(rule).agg(agg)).dropna().reset_index()
+
+
+--------------------
+
+# Base candle ki max size (BC-1 se BC-3 allowed, BC-4/BC-5 reject):
+# base candle ki poori range (high-low) legin ki range ke is % se badi nahi honi chahiye
+BASE_MAX_RANGE_RATIO = 0.40
+
+# "Special" base: base candle me body bahut chhoti aur dono taraf wick (doji / sirf-wick type).
+# body, candle ki range ke is % se zyada na ho to special maana jayega
+SPECIAL_BASE_MAX_BODY_RATIO = 0.25
+
+
+def body_cover_pct(o, c, cover_i, target_i):
+    """cover_i candle ki body, target_i candle ki body ka kitna % hissa dhak rahi hai (0 se 1)."""
+    t_lo, t_hi = min(o[target_i], c[target_i]), max(o[target_i], c[target_i])
+    c_lo, c_hi = min(o[cover_i], c[cover_i]), max(o[cover_i], c[cover_i])
+    size = t_hi - t_lo
+    if size <= 0:
+        return 0.0
+    return max(0.0, min(t_hi, c_hi) - max(t_lo, c_lo)) / size
+
+
+def wick_ok(o, h, l, c, i):
+    """Candle ke CLOSE wali side par wick honi chahiye.
+    Green: close < high   |   Red: close > low   |   Doji: dono side wick."""
+    eps = 1e-9
+    if c[i] > o[i]:
+        return (h[i] - c[i]) > eps
+    if c[i] < o[i]:
+        return (c[i] - l[i]) > eps
+    return (h[i] - c[i]) > eps and (c[i] - l[i]) > eps
+
+
 def scan(df, sym, tf, inv=False):
     if df is None or len(df) < 20:
         return
@@ -150,10 +191,18 @@ def scan(df, sym, tf, inv=False):
         legin_rng = rng[idx-1]
         legin_vol = v[idx-1]
         is_legin_bull = c[idx-1] > o[idx-1]
-        
+
+        # Legin se PEHLE wali candle ka filter (Legin Behind Candle):
+        # ulte color ki candle legin ki BODY ka 50% se zyada cover kare to reject.
+        pidx = idx - 2
+        prev_opposite = (c[pidx] != o[pidx]) and ((c[pidx] > o[pidx]) != is_legin_bull)
+        if prev_opposite and body_cover_pct(o, c, pidx, idx - 1) > 0.50:
+            idx += 1
+            continue
+
         base_count = 0
         for b in range(idx, min(idx + 3, n - 2)):
-            if body_ratio[b] <= 0.50 and rng[b] <= 0.40 * legin_rng and true_rng[b] < atr[b]:
+            if body_ratio[b] <= 0.50 and rng[b] <= BASE_MAX_RANGE_RATIO * legin_rng and true_rng[b] < atr[b]:
                 base_count += 1
             else:
                 break
@@ -164,6 +213,13 @@ def scan(df, sym, tf, inv=False):
             
         base_start = idx
         base_end = idx + base_count - 1
+
+        # Base maximum 3 candle: agar 3 ke baad bhi agli candle base jaisi hai, to base 3 se bada hai -> reject
+        if base_count == 3:
+            nb = base_end + 1
+            if nb < n and body_ratio[nb] <= 0.50 and rng[nb] <= BASE_MAX_RANGE_RATIO * legin_rng and true_rng[nb] < atr[nb]:
+                idx += 1
+                continue
         base_high = np.max(h[base_start : base_end + 1])
         base_low = np.min(l[base_start : base_end + 1])
         max_single_base_rng = np.max(rng[base_start : base_end + 1])
@@ -207,7 +263,51 @@ def scan(df, sym, tf, inv=False):
         last_legout_idx = legout_start + legout_count - 1
         if last_legout_idx >= n - 1:
             break
-            
+
+        # Legout ke BAAD wali candle (Forward Candle) ka filter:
+        # ulte color ki candle legout ki BODY ka 80% se zyada cover kare to reject.
+        nidx = last_legout_idx + 1
+        lo_idx = last_legout_idx
+        next_opposite = (c[nidx] != o[nidx]) and ((c[nidx] > o[nidx]) != (c[lo_idx] > o[lo_idx]))
+        if next_opposite and body_cover_pct(o, c, nidx, lo_idx) > 0.80:
+            idx += 1
+            continue
+
+        # Legin, Base aur Legout - teeno ki closing side par wick honi chahiye
+        # (close aur high/low same nahi hona chahiye)
+        if not wick_ok(o, h, l, c, idx - 1):
+            idx += 1
+            continue
+        if not all(wick_ok(o, h, l, c, b) for b in range(base_start, base_end + 1)):
+            idx += 1
+            continue
+        if not all(wick_ok(o, h, l, c, k) for k in range(legout_start, last_legout_idx + 1)):
+            idx += 1
+            continue
+
+        # Legout ki pehli candle SINGLE candle me legin ka 80% ban jaani chahiye
+        # (legin ke close se 80% door close ho) ya legin ki body se badi ho.
+        legin_body = abs(c[idx - 1] - o[idx - 1])
+        k0 = legout_start
+        move_k0 = (c[k0] - c[idx - 1]) if direction == "BULL" else (c[idx - 1] - c[k0])
+        if not (move_k0 >= 0.80 * legin_body or abs(c[k0] - o[k0]) > legin_body):
+            idx += 1
+            continue
+
+        # 2-1-3 formula: agar pehli legout candle sirf 80% tak bani (legin ke upar/neeche close nahi hui),
+        # to doosri legout candle ka legin ke upar (BULL) / neeche (BEAR) close hona MANDATORY hai.
+        legin_top = max(o[idx - 1], c[idx - 1])
+        legin_bot = min(o[idx - 1], c[idx - 1])
+        if direction == "BULL":
+            first_beyond = c[k0] > legin_top
+            second_beyond = any(c[k] > legin_top for k in range(legout_start + 1, last_legout_idx + 1))
+        else:
+            first_beyond = c[k0] < legin_bot
+            second_beyond = any(c[k] < legin_bot for k in range(legout_start + 1, last_legout_idx + 1))
+        if not first_beyond and not second_beyond:
+            idx += 1
+            continue
+
         if direction == "BULL":
             total_legout_move = np.max(h[legout_start : last_legout_idx + 1]) - base_low
         else:
@@ -223,10 +323,17 @@ def scan(df, sym, tf, inv=False):
             continue
             
         zt, entry_price, sl_price, target_price = None, 0.0, 0.0, 0.0
-        
+
+        # Reversal     = DBR (demand) / RBD (supply)  -> legin aur legout opposite direction
+        # Continuation = RBR (demand) / DBD (supply)  -> legin aur legout same direction
+        is_reversal = (direction == "BULL" and not is_legin_bull) or (direction == "BEAR" and is_legin_bull)
+        # Reversal  : poore pattern (legin + base + legout) ka extreme low/high = SL
+        # Continuation: sirf base + legout ka extreme low/high = SL (legin ignore)
+        sl_from = (idx - 1) if is_reversal else base_start
+
         if direction == "BULL":
             entry_price = round(float(np.max(np.maximum(o[base_start : base_end + 1], c[base_start : base_end + 1]))), 2)
-            sl_price = round(float(np.min(l[idx-1 : last_legout_idx + 1])), 2)
+            sl_price = round(float(np.min(l[sl_from : last_legout_idx + 1])), 2)
             risk = entry_price - sl_price
             if risk <= 0:
                 idx += 1
@@ -234,12 +341,13 @@ def scan(df, sym, tf, inv=False):
             target_price = round(entry_price + (3.0 * risk), 2)
             
             legout_peak = np.max(h[legout_start : last_legout_idx + 1])
-            if legout_peak >= target_price and np.min(l[last_legout_idx + 1:]) > entry_price:
+            # Fresh zone: legout ke baad price ne base ka high kabhi touch nahi kiya (touch = tested = reject)
+            if legout_peak >= target_price and np.min(l[last_legout_idx + 1:]) > base_high:
                 zt = "RBR" if is_legin_bull else "DBR"
                 
         elif direction == "BEAR":
             entry_price = round(float(np.min(np.minimum(o[base_start : base_end + 1], c[base_start : base_end + 1]))), 2)
-            sl_price = round(float(np.max(h[idx-1 : last_legout_idx + 1])), 2)
+            sl_price = round(float(np.max(h[sl_from : last_legout_idx + 1])), 2)
             risk = sl_price - entry_price
             if risk <= 0:
                 idx += 1
@@ -247,7 +355,8 @@ def scan(df, sym, tf, inv=False):
             target_price = round(entry_price - (3.0 * risk), 2)
             
             legout_bottom = np.min(l[legout_start : last_legout_idx + 1])
-            if legout_bottom <= target_price and np.max(h[last_legout_idx + 1:]) < entry_price:
+            # Fresh zone: legout ke baad price ne base ka low kabhi touch nahi kiya (touch = tested = reject)
+            if legout_bottom <= target_price and np.max(h[last_legout_idx + 1:]) < base_low:
                 zt = "RBD" if is_legin_bull else "DBD"
                 
         if not zt:
@@ -280,16 +389,34 @@ def scan(df, sym, tf, inv=False):
             date_style = "BOLD" if is_opp_base else "ITALIC"
             
         is_multi = legout_count >= 2
-        print(f"1:3 ZONE [{tf}] {sym} -> {zt} | Entry:{entry_price} | SL:{sl_price} | TP:{target_price}", flush=True)
+
+        # GAP bonus: base ke baad legout gap ke saath khule (legout ka open, poori base candle ke high/low ke bahar)
+        # to zone aur powerful. Ye zaroori nahi, sirf extra strength ka nishan hai.
+        if direction == "BULL":
+            is_gap = bool(o[legout_start] > h[base_end])
+        else:
+            is_gap = bool(o[legout_start] < l[base_end])
+        zlabel = zt + (" ⚡Gap" if is_gap else "")
+
+        # SPECIAL zone: har base candle me body bahut chhoti aur upar-neeche dono taraf wick
+        special_base = all(
+            body_ratio[b] <= SPECIAL_BASE_MAX_BODY_RATIO
+            and (h[b] - max(o[b], c[b])) > 0
+            and (min(o[b], c[b]) - l[b]) > 0
+            for b in range(base_start, base_end + 1)
+        )
+        print(f"1:3 ZONE [{tf}] {sym} -> {zlabel} | Entry:{entry_price} | SL:{sl_price} | TP:{target_price}", flush=True)
         
         if not inv:
             queue_item({
-                "zone_id": f"{sym}-{int(entry_price)}-{tf}-{t_legin.strftime('%Y-%m-%d')}",
+                "zone_id": f"{sym}-{entry_price}-{tf}-{t_legin.strftime('%Y%m%d%H%M')}-{zt}",
                 "stock": sym,
                 "legin_date": t_legin.strftime("%Y-%m-%d %H:%M"),
                 "date_style": date_style,
-                "zone_type": zt,
+                "zone_type": zlabel,
+                "track_from": pd.Timestamp(ts[last_legout_idx + 1]).strftime("%Y-%m-%d %H:%M"),
                 "is_multi": is_multi,
+                "is_special": special_base,
                 "is_single_base": is_single_base,
                 "is_opp_base": is_opp_base,
                 "time_frame": tf,
@@ -303,8 +430,9 @@ def scan(df, sym, tf, inv=False):
                 "stock": sym,
                 "legin_date": t_legin.strftime("%Y-%m-%d"),
                 "date_style": date_style,
-                "zone_type": f"{tf} {zt}",
+                "zone_type": f"{tf} {zlabel}",
                 "is_multi": is_multi,
+                "is_special": special_base,
                 "is_single_base": is_single_base,
                 "is_opp_base": is_opp_base,
                 "entry_price": entry_price,
@@ -313,6 +441,10 @@ def scan(df, sym, tf, inv=False):
             })
             
         idx = last_legout_idx + 1
+
+
+-------------------
+
 def brk(df_1d, sym):
     if df_1d is None or len(df_1d) < 252:
         return
@@ -357,6 +489,104 @@ def brk(df_1d, sym):
                 "target_price": ""
             })
 
+# ---------------- HISTORY TRACKER ----------------
+INTRADAY_TFS = {"3m": "3min", "5m": "5min", "15m": "15min", "120m": "2h"}
+TRACK_INTRADAY_DAYS = 29   # Angel 1-minute data ki limit lagbhag 30 din
+
+
+def tf_frame(d1, dd1, tf):
+    if tf in INTRADAY_TFS:
+        return None if d1 is None else resamp(d1, INTRADAY_TFS[tf], "9h15min")
+    if dd1 is None:
+        return None
+    if tf == "Daily":
+        return dd1.reset_index()
+    if tf == "Weekly":
+        return resamp(dd1, "W-FRI")
+    if tf == "Monthly":
+        return resamp(dd1, "ME")
+    return None
+
+
+def eval_record(df, rec):
+    """Zone banne ke baad ki candles dekh kar status nikalta hai (hamesha shuru se dobara calculate).
+    PENDING -> entry touch nahi hui | ENTERED -> entry mil gayi, SL/TP baaki | SL HIT | TP HIT
+    Ek hi candle me SL aur TP dono aaye to SL maana jata hai (conservative)."""
+    entry, sl, tp = float(rec["entry"]), float(rec["sl"]), float(rec["target"])
+    is_long = tp > entry
+    times = df["timestamp"].dt.strftime("%Y-%m-%d %H:%M").to_numpy()
+    mask = times >= str(rec["track_from"])
+    hi = df["high"].to_numpy()[mask]
+    lo = df["low"].to_numpy()[mask]
+    tt = times[mask]
+    status, entered_on, closed_on = "PENDING", "", ""
+    for t, hh, ll in zip(tt, hi, lo):
+        sl_hit = (ll <= sl) if is_long else (hh >= sl)
+        tp_hit = (hh >= tp) if is_long else (ll <= tp)
+        if status == "PENDING":
+            touched = (ll <= entry) if is_long else (hh >= entry)
+            if not touched:
+                continue
+            status, entered_on = "ENTERED", str(t)
+            if sl_hit:                      # entry wali candle me hi SL bhi -> SL
+                status, closed_on = "SL HIT", str(t)
+                break
+            continue                        # TP ki jaanch agli candle se
+        if sl_hit:
+            status, closed_on = "SL HIT", str(t)
+            break
+        if tp_hit:
+            status, closed_on = "TP HIT", str(t)
+            break
+    return status, entered_on, closed_on
+
+
+def track_history(api, smap):
+    try:
+        r = requests.get(HOOK, params={"secret_key": SKEY, "action": "open"}, timeout=60)
+        records = r.json().get("records", [])
+    except Exception as e:
+        print(f"History fetch error: {e}", flush=True)
+        return
+    if not records:
+        print("History: koi open record nahi", flush=True)
+        return
+    by_stock = {}
+    for rec in records:
+        by_stock.setdefault(rec["stock"], []).append(rec)
+
+    updates = []
+    for sym, recs in by_stock.items():
+        tk = smap.get(sym)
+        if not tk:
+            continue
+        try:
+            need_intra = any(x["time_frame"] in INTRADAY_TFS for x in recs)
+            need_htf = any(x["time_frame"] not in INTRADAY_TFS for x in recs)
+            d1 = candles(api, tk, "ONE_MINUTE", TRACK_INTRADAY_DAYS) if need_intra else None
+            time.sleep(0.20)
+            dd1 = candles(api, tk, "ONE_DAY", 1200) if need_htf else None
+            time.sleep(0.20)
+            for rec in recs:
+                df = tf_frame(d1, dd1, rec["time_frame"])
+                if df is None or len(df) == 0:
+                    continue
+                st, ent, clo = eval_record(df, rec)
+                if (st, ent, clo) != (rec.get("status", ""), str(rec.get("entered_on", "")), str(rec.get("closed_on", ""))):
+                    updates.append({"zone_id": rec["zone_id"], "status": st, "entered_on": ent, "closed_on": clo})
+        except Exception as e:
+            print(f"Track err {sym}: {e}", flush=True)
+            time.sleep(1)
+
+    for i in range(0, len(updates), 50):
+        try:
+            rr = requests.post(HOOK, json={"secret_key": SKEY, "action": "update_status", "updates": updates[i:i + 50]}, timeout=60)
+            print(f"History update response: {rr.text}", flush=True)
+        except Exception as e:
+            print(f"History update error: {e}", flush=True)
+    print(f"History tracked: {len(records)} open records, {len(updates)} updated", flush=True)
+
+
 api, smap, n500, scr = login(), get_tokens(), get_n500(), get_scr()
 alls = n500.union(scr)
 print(f"Scanning {len(alls)} stocks for 1:3 FRESH zones...", flush=True)
@@ -393,4 +623,5 @@ for i, s in enumerate(alls, 1):
         time.sleep(1)
 
 flush_batch()
+track_history(api, smap)
 print("SCAN COMPLETED!", flush=True)
