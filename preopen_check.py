@@ -7,12 +7,16 @@ SKEY = (os.environ.get("SHEET_SECRET_KEY") or "").strip()
 
 NEAR_PCT = 0.5   # Show "NEAR ENTRY" if within 0.5% of entry price
 
+BASE_URL = "https://www." + "nseindia" + ".com"
+PREOPEN_PAGE = BASE_URL + "/market-data/pre-open-market-cm-and-emerge-market"
+PREOPEN_API = BASE_URL + "/api/market-data-pre-open?key=ALL"
+
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
     "Accept": "application/json, text/plain, */*",
     "Accept-Language": "en-US,en;q=0.9",
     "Accept-Encoding": "gzip, deflate",
-    "Referer": "https://nseindia.com",
+    "Referer": PREOPEN_PAGE,
 }
 
 
@@ -32,9 +36,9 @@ def get_preopen():
         try:
             s = requests.Session()
             s.headers.update(HEADERS)
-            s.get("https://nseindia.com", timeout=15)
-            s.get("https://nseindia.com", timeout=15)
-            r = s.get("https://nseindia.com", timeout=20)
+            s.get(BASE_URL, timeout=15)
+            s.get(PREOPEN_PAGE, timeout=15)
+            r = s.get(PREOPEN_API, timeout=20)
             data = r.json().get("data", [])
             out = {}
             for item in data:
