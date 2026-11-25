@@ -122,6 +122,23 @@ def resamp(df, rule, off=None):
     agg = {"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"}
     return (df.resample(rule, origin="start_day", offset=off).agg(agg) if off else df.resample(rule).agg(agg)).dropna().reset_index()
 
+def get_ema20_trend(df, label):
+    if df is None or len(df) < 20:
+        return "N/A"
+    ema20 = df["close"].ewm(span=20, adjust=False).mean().iloc[-1]
+    cmp = df["close"].iloc[-1]
+    return f"UP ({label})" if cmp > ema20 else f"DOWN ({label})"
+
+HTF_MAP = {
+    "3m": "15m",
+    "5m": "15m",
+    "15m": "120m",
+    "120m": "Daily",
+    "Daily": "Weekly",
+    "Weekly": "Monthly",
+    "Monthly": "Monthly"
+}
+
 BASE_MAX_RANGE_RATIO = 0.40
 SPECIAL_BASE_MAX_BODY_RATIO = 0.25
 
@@ -141,7 +158,7 @@ def wick_ok(o, h, l, c, i):
         return (c[i] - l[i]) > eps
     return (h[i] - c[i]) > eps and (c[i] - l[i]) > eps
 
-def scan(df, sym, tf):
+def scan(df, sym, tf, htf_trend="N/A"):
     if df is None or len(df) < 20:
         return
     
@@ -246,7 +263,6 @@ def scan(df, sym, tf):
         last_legout_idx = legout_start + legout_count - 1
         if last_legout_idx >= n - 1:
             break
-
         nidx = last_legout_idx + 1
         lo_idx = last_legout_idx
         next_opposite = (c[nidx] != o[nidx]) and ((c[nidx] > o[nidx]) != (c[lo_idx] > o[lo_idx]))
@@ -366,7 +382,7 @@ def scan(df, sym, tf):
             and (min(o[b], c[b]) - l[b]) > 0
             for b in range(base_start, base_end + 1)
         )
-        print(f"1:3 ZONE [{tf}] {sym} -> {zlabel} | Entry:{entry_price} | SL:{sl_price} | TP:{target_price}", flush=True)
+        print(f"1:3 ZONE [{tf}] {sym} -> {zlabel} ({htf_trend}) | Entry:{entry_price} | SL:{sl_price} | TP:{target_price}", flush=True)
         
         queue_item({
             "zone_id": f"{sym}-{entry_price}-{tf}-{t_legin.strftime('%Y%m%d%H%M')}-{zt}",
@@ -374,6 +390,7 @@ def scan(df, sym, tf):
             "legin_date": t_legin.strftime("%Y-%m-%d %H:%M"),
             "date_style": date_style,
             "zone_type": zlabel,
+            "htf_trend": htf_trend,
             "is_multi": is_multi,
             "is_special": special_base,
             "is_single_base": is_single_base,
@@ -568,20 +585,32 @@ for i, s in enumerate(alls, 1):
     if not tk:
         continue
     try:
+        frames = {}
+        trends = {}
+
         if s in n500:
             d1 = candles(api, tk, "ONE_MINUTE", 29)
             if d1 is not None:
                 for r, l in [("3min","3m"), ("5min","5m"), ("15min","15m"), ("2h","120m")]:
-                    scan(resamp(d1, r, "9h15min"), s, l)
+                    frames[l] = resamp(d1, r, "9h15min")
+                    trends[l] = get_ema20_trend(frames[l], l)
             time.sleep(0.20)
             
         dd1 = candles(api, tk, "ONE_DAY", 1500)
         if dd1 is not None:
             if s in n500:
-                dd, dw, dm = dd1.reset_index(), resamp(dd1, "W-FRI"), resamp(dd1, "ME")
-                scan(dd, s, "Daily")
-                scan(dw, s, "Weekly")
-                scan(dm, s, "Monthly")
+                frames["Daily"] = dd1.reset_index()
+                frames["Weekly"] = resamp(dd1, "W-FRI")
+                frames["Monthly"] = resamp(dd1, "ME")
+                for l in ["Daily", "Weekly", "Monthly"]:
+                    trends[l] = get_ema20_trend(frames[l], l)
+
+                for tf_name in ["3m", "5m", "15m", "120m", "Daily", "Weekly", "Monthly"]:
+                    if tf_name in frames:
+                        parent_tf = HTF_MAP[tf_name]
+                        htf_str = trends.get(parent_tf, "N/A")
+                        scan(frames[tf_name], s, tf_name, htf_str)
+
             if s in scr:
                 brk(dd1, s)
         time.sleep(0.20)
