@@ -2,48 +2,40 @@ import os, time, requests
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-# ------------------------------------------------------------
-# PRE-OPEN CHECK
-# NSE ke pre-open (IEP) price ko History sheet ke open zones se milata hai
-# aur sheet ke "PreOpen" tab me bata deta hai ke kaun sa zone gap ke saath
-# zone ke paas / andar / SL ke paar khul raha hai.
-# Chalane ka time: subah 9:08 ke aaspaas (IST)
-# ------------------------------------------------------------
-
 HOOK = (os.environ.get("SHEET_WEBHOOK") or "").strip()
 SKEY = (os.environ.get("SHEET_SECRET_KEY") or "").strip()
 
-NEAR_PCT = 0.5   # entry se itne % ke andar ho to "NEAR ENTRY" dikhao
+NEAR_PCT = 0.5   # Show "NEAR ENTRY" if within 0.5% of entry price
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
     "Accept": "application/json, text/plain, */*",
     "Accept-Language": "en-US,en;q=0.9",
     "Accept-Encoding": "gzip, deflate",
-    "Referer": "https://www.nseindia.com/market-data/pre-open-market-cm-and-emerge-market",
+    "Referer": "https://nseindia.com",
 }
 
 
 def get_open_zones():
-    """History sheet ke PENDING / ENTERED zones."""
+    """Fetch PENDING / ENTERED zones from the Dashboard sheet."""
     try:
         r = requests.get(HOOK, params={"secret_key": SKEY, "action": "open"}, timeout=60)
-        return r.json().get("records", [])
+        return r.json().get("records",)
     except Exception as e:
-        print(f"Sheet se zones nahi mile: {e}", flush=True)
-        return []
+        print(f"Failed to fetch zones from sheet: {e}", flush=True)
+        return
 
 
 def get_preopen():
-    """NSE se pre-open data. Return: {SYMBOL: (iep, prev_close)}"""
+    """Fetch NSE pre-open data. Returns: {SYMBOL: (iep, prev_close)}"""
     for attempt in range(3):
         try:
             s = requests.Session()
             s.headers.update(HEADERS)
-            s.get("https://www.nseindia.com", timeout=15)                      # cookies
-            s.get("https://www.nseindia.com/market-data/pre-open-market-cm-and-emerge-market", timeout=15)
-            r = s.get("https://www.nseindia.com/api/market-data-pre-open?key=ALL", timeout=20)
-            data = r.json().get("data", [])
+            s.get("https://nseindia.com", timeout=15)
+            s.get("https://nseindia.com", timeout=15)
+            r = s.get("https://nseindia.com", timeout=20)
+            data = r.json().get("data",)
             out = {}
             for item in data:
                 meta = item.get("metadata", {}) or {}
@@ -53,21 +45,21 @@ def get_preopen():
                 if sym and iep:
                     out[str(sym).strip()] = (float(iep), float(meta.get("previousClose") or 0))
             if out:
-                print(f"NSE pre-open: {len(out)} stocks mile", flush=True)
+                print(f"NSE pre-open loaded: {len(out)} stocks found", flush=True)
                 return out
         except Exception as e:
-            print(f"NSE attempt {attempt + 1} fail: {e}", flush=True)
+            print(f"NSE attempt {attempt + 1} failed: {e}", flush=True)
         time.sleep(3)
     return {}
 
 
 def check_zone(rec, iep):
-    """Signal (text) lauta hai, ya None agar kuch khaas nahi."""
+    """Returns a simple English alert signal, or None if not near/triggered."""
     try:
         entry, sl, tp = float(rec["entry"]), float(rec["sl"]), float(rec["target"])
     except Exception:
         return None
-    is_long = tp > entry                      # demand = long, supply = short
+    is_long = tp > entry
     dist_pct = abs(iep - entry) / iep * 100
     status = rec.get("status")
 
@@ -75,44 +67,43 @@ def check_zone(rec, iep):
         through_sl = (iep <= sl) if is_long else (iep >= sl)
         inside = (iep <= entry) if is_long else (iep >= entry)
         if through_sl:
-            return "GAP THROUGH ZONE (SL ke paar - zone toota)"
+            return "GAP THROUGH ZONE (SL Breached)"
         if inside:
-            return "OPENS INSIDE ZONE (entry zone me)"
+            return "OPENS INSIDE ZONE (Entry Triggered)"
         if dist_pct <= NEAR_PCT:
             return "NEAR ENTRY"
     elif status == "ENTERED":
         if (iep <= sl) if is_long else (iep >= sl):
-            return "SL RISK (SL ke paar khul raha)"
+            return "SL RISK (Opening Beyond SL)"
         if (iep >= tp) if is_long else (iep <= tp):
-            return "TARGET ZONE (target ke paar khul raha)"
+            return "TARGET ZONE (Opening Beyond Target)"
     return None
 
 
 def main():
     IST = ZoneInfo("Asia/Kolkata")
     now = datetime.now(IST)
-    print(f"Chal raha hai: {now:%Y-%m-%d %H:%M} IST", flush=True)
+    print(f"Running at: {now:%Y-%m-%d %H:%M} IST", flush=True)
 
-    # GitHub Actions kabhi jaldi shuru ho jata hai: 9:07 tak ruk jao (max 40 min)
     target = now.replace(hour=9, minute=7, second=0, microsecond=0)
     wait = (target - now).total_seconds()
     if 0 < wait <= 40 * 60:
-        print(f"9:07 tak {int(wait)} second ruk raha hoon...", flush=True)
+        print(f"Waiting {int(wait)} seconds until 9:07 AM IST...", flush=True)
         time.sleep(wait)
         now = datetime.now(IST)
     if not (9 * 60 <= now.hour * 60 + now.minute <= 9 * 60 + 15):
-        print("Dhyan: pre-open ka time subah 9:00-9:15 hai, abhi data khaali/purana ho sakta hai.", flush=True)
+        print("Note: Pre-open window is 9:00-9:15 AM IST; data might be empty or stale.", flush=True)
 
     zones = get_open_zones()
     if not zones:
-        print("Koi open zone nahi.", flush=True)
+        print("No open zones found.", flush=True)
         return
     pre = get_preopen()
     if not pre:
-        print("NSE se pre-open data nahi mila (IP block ya data abhi aaya nahi).", flush=True)
+        print("Could not fetch NSE pre-open data (IP blocked or data not published yet).", flush=True)
         return
 
-    rows = []
+    rows =
     for rec in zones:
         sym = rec["stock"]
         if sym not in pre:
@@ -129,14 +120,14 @@ def main():
             "dist_pct": round(abs(iep - float(rec["entry"])) / iep * 100, 2),
             "signal": sig,
         })
-        print(f"{sym} [{rec['time_frame']}] {rec['zone_type']} | pre-open {iep} | {sig}", flush=True)
+        print(f"{sym} [{rec['time_frame']}] {rec['zone_type']} | Pre-Open: {iep} | {sig}", flush=True)
 
     try:
         r = requests.post(HOOK, json={"secret_key": SKEY, "action": "preopen", "rows": rows}, timeout=60)
         print(f"Sheet response: {r.text}", flush=True)
     except Exception as e:
         print(f"Sheet send error: {e}", flush=True)
-    print(f"Done: {len(rows)} zones me signal mila", flush=True)
+    print(f"Done: Signals found in {len(rows)} zones", flush=True)
 
 
 if __name__ == "__main__":
