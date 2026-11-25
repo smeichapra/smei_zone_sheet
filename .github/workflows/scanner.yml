@@ -2,7 +2,8 @@ name: Zone Scanner
 
 on:
   schedule:
-    - cron: '30 10 * * 1-5'
+    - cron: '0 6 * * 1-5'   # Runs at 11:30 AM IST (Mon-Fri)
+    - cron: '30 10 * * 1-5' # Runs at 4:00 PM IST (Mon-Fri)
   workflow_dispatch:
 
 env:
