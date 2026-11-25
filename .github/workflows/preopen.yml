@@ -1,21 +1,30 @@
-name: Pre-open check
+name: Pre-Open Check
 
 on:
   schedule:
-    - cron: "20 3 * * 1-5"   # 03:20 UTC = 08:50 IST, Mon-Fri (script khud 9:07 tak ruk jati hai)
-  workflow_dispatch:          # hath se "Run workflow" dabane ke liye
+    - cron: '25 3 * * 1-5' # Runs at 8:55 AM IST (Mon-Fri)
+  workflow_dispatch:
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
   preopen:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
-      - run: pip install requests
-      - run: python preopen_check.py
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install requests
+
+      - name: Run Pre-Open Check
         env:
           SHEET_WEBHOOK: ${{ secrets.SHEET_WEBHOOK }}
           SHEET_SECRET_KEY: ${{ secrets.SHEET_SECRET_KEY }}
+        run: python preopen_check.py
