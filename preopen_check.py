@@ -20,10 +20,10 @@ def get_open_zones():
     """Fetch PENDING / ENTERED zones from the Dashboard sheet."""
     try:
         r = requests.get(HOOK, params={"secret_key": SKEY, "action": "open"}, timeout=60)
-        return r.json().get("records",)
+        return r.json().get("records", [])
     except Exception as e:
         print(f"Failed to fetch zones from sheet: {e}", flush=True)
-        return
+        return []
 
 
 def get_preopen():
@@ -35,7 +35,7 @@ def get_preopen():
             s.get("https://nseindia.com", timeout=15)
             s.get("https://nseindia.com", timeout=15)
             r = s.get("https://nseindia.com", timeout=20)
-            data = r.json().get("data",)
+            data = r.json().get("data", [])
             out = {}
             for item in data:
                 meta = item.get("metadata", {}) or {}
@@ -103,7 +103,7 @@ def main():
         print("Could not fetch NSE pre-open data (IP blocked or data not published yet).", flush=True)
         return
 
-    rows =
+    rows = []
     for rec in zones:
         sym = rec["stock"]
         if sym not in pre:
