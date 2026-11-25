@@ -311,7 +311,7 @@ def scan(df, sym, tf):
             target_price = round(entry_price + (3.0 * risk), 2)
             
             legout_peak = np.max(h[legout_start : last_legout_idx + 1])
-            if legout_peak >= target_price and np.min(l[last_legout_idx + 1:]) > base_high:
+            if legout_peak >= target_price and np.min(l[last_legout_idx + 1:]) > entry_price:
                 zt = "RBR" if is_legin_bull else "DBR"
                 
         elif direction == "BEAR":
@@ -324,7 +324,7 @@ def scan(df, sym, tf):
             target_price = round(entry_price - (3.0 * risk), 2)
             
             legout_bottom = np.min(l[legout_start : last_legout_idx + 1])
-            if legout_bottom <= target_price and np.max(h[last_legout_idx + 1:]) < base_low:
+            if legout_bottom <= target_price and np.max(h[last_legout_idx + 1:]) < entry_price:
                 zt = "RBD" if is_legin_bull else "DBD"
                 
         if not zt:
@@ -374,7 +374,6 @@ def scan(df, sym, tf):
             "legin_date": t_legin.strftime("%Y-%m-%d %H:%M"),
             "date_style": date_style,
             "zone_type": zlabel,
-            "track_from": pd.Timestamp(ts[last_legout_idx + 1]).strftime("%Y-%m-%d %H:%M"),
             "is_multi": is_multi,
             "is_special": special_base,
             "is_single_base": is_single_base,
@@ -398,7 +397,6 @@ def brk(df_1d, sym):
     df["tr"] = pd.concat([df["high"]-df["low"], (df["high"]-pc).abs(), (df["low"]-pc).abs()], axis=1).max(axis=1)
     df["atr"] = df["tr"].ewm(alpha=1/14, adjust=False).mean()
 
-    # 1. SMEI_Investing ke sabhi 16 stocks (CMP + 50 DMA + 200 DMA ke saath)
     last_row = df.iloc[-1]
     today_ds = last_row["timestamp"].strftime("%Y-%m-%d")
     cmp_val = round(float(last_row["close"]), 2)
@@ -419,7 +417,6 @@ def brk(df_1d, sym):
         "target_price": ""
     })
 
-    # 2. 52W High Breakout & VCP Breakout
     if len(df) < 252:
         return
 
@@ -478,12 +475,14 @@ def eval_record(df, rec):
     entry, sl, tp = float(rec["entry"]), float(rec["sl"]), float(rec["target"])
     is_long = tp > entry
     times = df["timestamp"].dt.strftime("%Y-%m-%d %H:%M").to_numpy()
-    mask = times >= str(rec["track_from"])
+    
+    mask = times > str(rec["legin_date"])
     hi = df["high"].to_numpy()[mask]
     lo = df["low"].to_numpy()[mask]
     tt = times[mask]
+    
     status, entered_on, closed_on = "PENDING", "", ""
-    for t, hh, ll in zip(tt, hi, lo):
+    for t, hh, ll in zip(tt[2:], hi[2:], lo[2:]):
         sl_hit = (ll <= sl) if is_long else (hh >= sl)
         tp_hit = (hh >= tp) if is_long else (ll <= tp)
         if status == "PENDING":
@@ -508,10 +507,10 @@ def track_history(api, smap):
         r = requests.get(HOOK, params={"secret_key": SKEY, "action": "open"}, timeout=60)
         records = r.json().get("records", list())
     except Exception as e:
-        print(f"History fetch error: {e}", flush=True)
+        print(f"Dashboard fetch error: {e}", flush=True)
         return
     if not records:
-        print("History: koi open record nahi", flush=True)
+        print("Dashboard: No open records found", flush=True)
         return
     by_stock = dict()
     for rec in records:
@@ -535,18 +534,27 @@ def track_history(api, smap):
                     continue
                 st, ent, clo = eval_record(df, rec)
                 if (st, ent, clo) != (rec.get("status", ""), str(rec.get("entered_on", "")), str(rec.get("closed_on", ""))):
-                    updates.append({"zone_id": rec["zone_id"], "status": st, "entered_on": ent, "closed_on": clo})
+                    updates.append({
+                        "zone_id": rec["zone_id"],
+                        "time_frame": rec["time_frame"],
+                        "stock": sym,
+                        "legin_date": rec["legin_date"],
+                        "entry": rec["entry"],
+                        "status": st,
+                        "entered_on": ent,
+                        "closed_on": clo
+                    })
         except Exception as e:
-            print(f"Track err {sym}: {e}", flush=True)
+            print(f"Track error {sym}: {e}", flush=True)
             time.sleep(1)
 
     for i in range(0, len(updates), 50):
         try:
             rr = requests.post(HOOK, json={"secret_key": SKEY, "action": "update_status", "updates": updates[i:i + 50]}, timeout=60)
-            print(f"History update response: {rr.text}", flush=True)
+            print(f"Dashboard update response: {rr.text}", flush=True)
         except Exception as e:
-            print(f"History update error: {e}", flush=True)
-    print(f"History tracked: {len(records)} open records, {len(updates)} updated", flush=True)
+            print(f"Dashboard update error: {e}", flush=True)
+    print(f"Dashboard tracked: {len(records)} open records, {len(updates)} updated", flush=True)
 
 api, smap, n500, scr = login(), get_tokens(), get_n500(), get_scr()
 alls = n500.union(scr)
@@ -578,7 +586,7 @@ for i, s in enumerate(alls, 1):
         if i % 50 == 0:
             print(f"Done {i}/{len(alls)}", flush=True)
     except Exception as e:
-        print(f"Err {s}: {e}", flush=True)
+        print(f"Error {s}: {e}", flush=True)
         time.sleep(1)
 
 flush_batch()
