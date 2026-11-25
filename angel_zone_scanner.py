@@ -87,7 +87,7 @@ def get_scr():
             if a and "/company/" in a["href"]:
                 pts = [x for x in a["href"].split("/") if x]
                 if len(pts) >= 2:
-                    syms.add(pts[1].strip())
+                    syms.add(pts.strip())
         p += 1
     print(f"Screener stocks: {len(syms)}", flush=True)
     return syms
@@ -153,7 +153,7 @@ def scan(df, sym, tf):
     ts = df["timestamp"].to_numpy()
     
     prev_c = np.empty_like(c)
-    prev_c[0] = o[0]
+    prev_c = o
     prev_c[1:] = c[:-1]
     
     rng = np.where((h - l) == 0, 0.0001, h - l)
@@ -485,21 +485,25 @@ def eval_record(df, rec):
     for t, hh, ll in zip(tt[2:], hi[2:], lo[2:]):
         sl_hit = (ll <= sl) if is_long else (hh >= sl)
         tp_hit = (hh >= tp) if is_long else (ll <= tp)
+        
+        # DZ में SL के नीचे या SZ में SL के ऊपर गैप/मूव होने पर सीधे SL HIT (Tested)
+        if sl_hit:
+            if not entered_on:
+                entered_on = str(t)
+            status, closed_on = "SL HIT", str(t)
+            break
+            
         if status == "PENDING":
             touched = (ll <= entry) if is_long else (hh >= entry)
             if not touched:
                 continue
             status, entered_on = "ENTERED", str(t)
-            if sl_hit:
-                status, closed_on = "SL HIT", str(t)
-                break
             continue
-        if sl_hit:
-            status, closed_on = "SL HIT", str(t)
-            break
+            
         if tp_hit:
             status, closed_on = "TP HIT", str(t)
             break
+            
     return status, entered_on, closed_on
 
 def track_history(api, smap):
