@@ -122,12 +122,10 @@ def resamp(df, rule, off=None):
     agg = {"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"}
     return (df.resample(rule, origin="start_day", offset=off).agg(agg) if off else df.resample(rule).agg(agg)).dropna().reset_index()
 
-def get_ema20_trend(df, label):
+def get_ema20_val(df):
     if df is None or len(df) < 20:
-        return "N/A"
-    ema20 = df["close"].ewm(span=20, adjust=False).mean().iloc[-1]
-    cmp = df["close"].iloc[-1]
-    return f"UP ({label})" if cmp > ema20 else f"DOWN ({label})"
+        return None
+    return round(float(df["close"].ewm(span=20, adjust=False).mean().iloc[-1]), 2)
 
 HTF_MAP = {
     "3m": "15m",
@@ -158,7 +156,7 @@ def wick_ok(o, h, l, c, i):
         return (c[i] - l[i]) > eps
     return (h[i] - c[i]) > eps and (c[i] - l[i]) > eps
 
-def scan(df, sym, tf, htf_trend="N/A"):
+def scan(df, sym, tf, htf_tf="N/A", htf_ema_val=None):
     if df is None or len(df) < 20:
         return
     
@@ -382,7 +380,7 @@ def scan(df, sym, tf, htf_trend="N/A"):
             and (min(o[b], c[b]) - l[b]) > 0
             for b in range(base_start, base_end + 1)
         )
-        print(f"1:3 ZONE [{tf}] {sym} -> {zlabel} ({htf_trend}) | Entry:{entry_price} | SL:{sl_price} | TP:{target_price}", flush=True)
+        print(f"1:3 ZONE [{tf}] {sym} -> {zlabel} (HTF {htf_tf}: {htf_ema_val}) | Entry:{entry_price} | SL:{sl_price} | TP:{target_price}", flush=True)
         
         queue_item({
             "zone_id": f"{sym}-{entry_price}-{tf}-{t_legin.strftime('%Y%m%d%H%M')}-{zt}",
@@ -390,7 +388,8 @@ def scan(df, sym, tf, htf_trend="N/A"):
             "legin_date": t_legin.strftime("%Y-%m-%d %H:%M"),
             "date_style": date_style,
             "zone_type": zlabel,
-            "htf_trend": htf_trend,
+            "htf_tf": htf_tf,
+            "htf_ema_val": htf_ema_val if htf_ema_val is not None else "",
             "is_multi": is_multi,
             "is_special": special_base,
             "is_single_base": is_single_base,
@@ -586,14 +585,14 @@ for i, s in enumerate(alls, 1):
         continue
     try:
         frames = {}
-        trends = {}
+        ema_vals = {}
 
         if s in n500:
             d1 = candles(api, tk, "ONE_MINUTE", 29)
             if d1 is not None:
                 for r, l in [("3min","3m"), ("5min","5m"), ("15min","15m"), ("2h","120m")]:
                     frames[l] = resamp(d1, r, "9h15min")
-                    trends[l] = get_ema20_trend(frames[l], l)
+                    ema_vals[l] = get_ema20_val(frames[l])
             time.sleep(0.20)
             
         dd1 = candles(api, tk, "ONE_DAY", 1500)
@@ -603,13 +602,13 @@ for i, s in enumerate(alls, 1):
                 frames["Weekly"] = resamp(dd1, "W-FRI")
                 frames["Monthly"] = resamp(dd1, "ME")
                 for l in ["Daily", "Weekly", "Monthly"]:
-                    trends[l] = get_ema20_trend(frames[l], l)
+                    ema_vals[l] = get_ema20_val(frames[l])
 
                 for tf_name in ["3m", "5m", "15m", "120m", "Daily", "Weekly", "Monthly"]:
                     if tf_name in frames:
                         parent_tf = HTF_MAP[tf_name]
-                        htf_str = trends.get(parent_tf, "N/A")
-                        scan(frames[tf_name], s, tf_name, htf_str)
+                        val = ema_vals.get(parent_tf)
+                        scan(frames[tf_name], s, tf_name, parent_tf, val)
 
             if s in scr:
                 brk(dd1, s)
