@@ -1,0 +1,352 @@
+import os, io, time, pyotp, requests, numpy as np, pandas as pd
+from datetime import datetime, timedelta
+from SmartApi import SmartConnect
+
+API_KEY = (os.environ.get("ANGEL_API_KEY") or "").strip()
+CLIENT_ID = (os.environ.get("ANGEL_CLIENT_ID") or "").strip()
+MPIN = (os.environ.get("ANGEL_MPIN") or "").strip()
+TOTP = (os.environ.get("ANGEL_TOTP_SECRET") or "").replace(" ", "").strip()
+HOOK = (os.environ.get("OPTIONS_SHEET_WEBHOOK") or "").strip()
+SKEY = (os.environ.get("SHEET_SECRET_KEY") or "").strip()
+
+INDICES = {
+    "NIFTY": {"token": "99926000", "step": 50},
+    "BANKNIFTY": {"token": "99926009", "step": 100},
+    "FINNIFTY": {"token": "99926037", "step": 50},
+}
+
+BATCH_ITEMS = list()
+SEEN_KEYS = set()
+
+def flush_batch():
+    global BATCH_ITEMS
+    if not BATCH_ITEMS:
+        return
+    try:
+        r = requests.post(HOOK, json={"secret_key": SKEY, "batch": BATCH_ITEMS}, timeout=45)
+        print(f"Options Batch Response ({len(BATCH_ITEMS)} items): {r.text}", flush=True)
+    except Exception as e:
+        print(f"Sheet Send Error: {e}", flush=True)
+    BATCH_ITEMS = list()
+
+def queue_item(item):
+    key = "|".join(str(item.get(k, "")) for k in ("time_frame", "option_name", "legin_date", "entry_price"))
+    if key in SEEN_KEYS:
+        return
+    SEEN_KEYS.add(key)
+    BATCH_ITEMS.append(item)
+    if len(BATCH_ITEMS) >= 25:
+        flush_batch()
+
+def login():
+    obj = SmartConnect(api_key=API_KEY)
+    d = obj.generateSession(CLIENT_ID, MPIN, pyotp.TOTP(TOTP).now())
+    if d.get("status"):
+        print("LOGIN OK!", flush=True)
+        return obj
+    raise Exception(f"Login Fail: {d}")
+
+def get_n100():
+    u1 = "https://" + ".".join(["www", "niftyindices", "com"]) + "/IndexConstituent/ind_nifty100list.csv"
+    u2 = "https://" + ".".join(["archives", "nseindia", "com"]) + "/content/indices/ind_nifty100list.csv"
+    for u in [u1, u2]:
+        try:
+            r = requests.get(u, headers={"User-Agent": "Mozilla/5.0"}, timeout=15)
+            if "Symbol" in r.text:
+                syms = set(pd.read_csv(io.StringIO(r.text))["Symbol"].str.strip().tolist())
+                print(f"Nifty 100 loaded: {len(syms)}", flush=True)
+                return syms
+        except Exception:
+            pass
+    return set()
+
+def load_instruments():
+    h1 = ".".join(["margincalculator", "angelbroking", "com"])
+    h2 = ".".join(["margincalculator", "angelone", "in"])
+    path = "/OpenAPI_File/files/OpenAPIScripMaster.json"
+    for h in [h1, h2]:
+        try:
+            r = requests.get("https://" + h + path, headers={"User-Agent": "Mozilla/5.0"}, timeout=30)
+            if r.status_code == 200 and r.text.strip().startswith("["):
+                df = pd.DataFrame(r.json())
+                print(f"ScripMaster loaded: {len(df)}", flush=True)
+                return df
+        except Exception as e:
+            print(f"ScripMaster warning: {e}", flush=True)
+    raise Exception("Could not load Angel ScripMaster")
+
+def get_spot_ltps(api, token_list):
+    ltps = dict()
+    for i in range(0, len(token_list), 40):
+        chunk = token_list[i:i+40]
+        try:
+            res = api.getMarketData("LTP", {"NSE": chunk})
+            if res and res.get("status") and res.get("data"):
+                for item in res["data"].get("fetched", list()):
+                    ltps[str(item["symbolToken"])] = float(item["ltp"])
+        except Exception as e:
+            print(f"LTP fetch warning: {e}", flush=True)
+        time.sleep(0.3)
+    return ltps
+
+def candles(api, exch, tok, iv, days):
+    params = {
+        "exchange": exch,
+        "symboltoken": str(tok),
+        "interval": iv,
+        "fromdate": (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d 09:15"),
+        "todate": datetime.now().strftime("%Y-%m-%d %H:%M")
+    }
+    for _ in range(3):
+        try:
+            res = api.getCandleData(params)
+            if res and res.get("status") and res.get("data"):
+                df = pd.DataFrame(res["data"], columns=["timestamp", "open", "high", "low", "close", "volume"])
+                df["timestamp"] = pd.to_datetime(df["timestamp"])
+                return df.set_index("timestamp")
+            if res and res.get("errorcode") == "AB1021":
+                time.sleep(2)
+                continue
+            return None
+        except Exception:
+            time.sleep(2)
+    return None
+
+def resamp(df, rule, off=None):
+    agg = {"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"}
+    return (df.resample(rule, origin="start_day", offset=off).agg(agg) if off else df.resample(rule).agg(agg)).dropna().reset_index()
+
+def calc_htf_trend(df_15m):
+    if df_15m is None or len(df_15m) < 20:
+        return "NEUTRAL (15m)"
+    ema20 = df_15m["close"].ewm(span=20, adjust=False).mean().iloc[-1]
+    last_c = df_15m["close"].iloc[-1]
+    return "UP (15m)" if last_c > ema20 else "DOWN (15m)"
+
+def body_cover_pct(o, c, cover_i, target_i):
+    t_lo, t_hi = min(o[target_i], c[target_i]), max(o[target_i], c[target_i])
+    c_lo, c_hi = min(o[cover_i], c[cover_i]), max(o[cover_i], c[cover_i])
+    size = t_hi - t_lo
+    return 0.0 if size <= 0 else max(0.0, min(t_hi, c_hi) - max(t_lo, c_lo)) / size
+
+def wick_ok(o, h, l, c, i):
+    eps = 1e-9
+    if c[i] > o[i]: return (h[i] - c[i]) > eps
+    if c[i] < o[i]: return (c[i] - l[i]) > eps
+    return (h[i] - c[i]) > eps and (c[i] - l[i]) > eps
+
+def scan_option(df, opt_sym, tok, tf, is_index, htf_trend):
+    if df is None or len(df) < 20:
+        return
+    o = df["open"].to_numpy()
+    h = df["high"].to_numpy()
+    l = df["low"].to_numpy()
+    c = df["close"].to_numpy()
+    v = df["volume"].to_numpy()
+    ts = df["timestamp"].to_numpy()
+
+    prev_c = np.empty_like(c)
+    prev_c[0] = o[0]
+    prev_c[1:] = c[:-1]
+    rng = np.where((h - l) == 0, 0.0001, h - l)
+    true_rng = np.maximum(h - l, np.maximum(np.abs(h - prev_c), np.abs(l - prev_c)))
+    atr = pd.Series(true_rng).ewm(alpha=1/14, adjust=False).mean().to_numpy()
+    body_ratio = np.abs(c - o) / rng
+
+    n = len(df)
+    idx = max(15, n - 300)
+    while idx < n - 2:
+        if body_ratio[idx-1] < 0.55 or true_rng[idx-1] <= atr[idx-1]:
+            idx += 1
+            continue
+
+        legin_rng, legin_vol = rng[idx-1], v[idx-1]
+        is_legin_bull = c[idx-1] > o[idx-1]
+
+        pidx = idx - 2
+        if (c[pidx] != o[pidx]) and ((c[pidx] > o[pidx]) != is_legin_bull) and body_cover_pct(o, c, pidx, idx - 1) > 0.50:
+            idx += 1
+            continue
+
+        base_count = 0
+        for b in range(idx, min(idx + 3, n - 2)):
+            if body_ratio[b] <= 0.50 and rng[b] <= 0.40 * legin_rng and true_rng[b] < atr[b]:
+                base_count += 1
+            else:
+                break
+        if base_count == 0:
+            idx += 1
+            continue
+
+        base_start, base_end = idx, idx + base_count - 1
+        base_high = np.max(h[base_start : base_end + 1])
+        base_low = np.min(l[base_start : base_end + 1])
+        max_single_base_rng = np.max(rng[base_start : base_end + 1])
+        max_base_vol = np.max(v[base_start : base_end + 1])
+        if max_base_vol >= legin_vol:
+            idx += 1
+            continue
+
+        legout_start, legout_count, direction = base_end + 1, 0, None
+        for k in range(legout_start, min(legout_start + 3, n - 1)):
+            is_gap_up = l[k] > base_high and c[k] >= o[k]
+            is_gap_dn = h[k] < base_low and c[k] <= o[k]
+            is_strong = (body_ratio[k] >= 0.60) and (true_rng[k] > atr[k])
+            if not (is_strong or is_gap_up or is_gap_dn):
+                break
+            if (c[k] > o[k] and c[k] > base_high) or is_gap_up:
+                if direction in [None, "BULL"]:
+                    direction, legout_count = "BULL", legout_count + 1
+                else: break
+            elif (c[k] < o[k] and c[k] < base_low) or is_gap_dn:
+                if direction in [None, "BEAR"]:
+                    direction, legout_count = "BEAR", legout_count + 1
+                else: break
+            else:
+                break
+
+        if legout_count < 1:
+            idx += 1
+            continue
+
+        last_legout_idx = legout_start + legout_count - 1
+        if last_legout_idx >= n - 1:
+            break
+
+        if not wick_ok(o, h, l, c, idx - 1) or not all(wick_ok(o, h, l, c, b) for b in range(base_start, base_end + 1)):
+            idx += 1
+            continue
+
+        total_legout_move = (np.max(h[legout_start : last_legout_idx + 1]) - base_low) if direction == "BULL" else (base_high - np.min(l[legout_start : last_legout_idx + 1]))
+        if not (total_legout_move > legin_rng and total_legout_move >= 3.0 * max_single_base_rng):
+            idx += 1
+            continue
+
+        is_reversal = (direction == "BULL" and not is_legin_bull) or (direction == "BEAR" and is_legin_bull)
+        sl_from = (idx - 1) if is_reversal else base_start
+        zt = None
+
+        if direction == "BULL":
+            entry_price = round(float(np.max(np.maximum(o[base_start : base_end + 1], c[base_start : base_end + 1]))), 2)
+            sl_price = round(float(np.min(l[sl_from : last_legout_idx + 1])), 2)
+            risk = entry_price - sl_price
+            if risk <= 0:
+                idx += 1
+                continue
+            target_price = round(entry_price + (3.0 * risk), 2)
+            if np.max(h[legout_start : last_legout_idx + 1]) >= target_price and np.min(l[last_legout_idx + 1:]) > entry_price:
+                zt = "RBR" if is_legin_bull else "DBR"
+        elif direction == "BEAR":
+            entry_price = round(float(np.min(np.minimum(o[base_start : base_end + 1], c[base_start : base_end + 1]))), 2)
+            sl_price = round(float(np.max(h[sl_from : last_legout_idx + 1])), 2)
+            risk = sl_price - entry_price
+            if risk <= 0:
+                idx += 1
+                continue
+            target_price = round(entry_price - (3.0 * risk), 2)
+            if np.min(l[legout_start : last_legout_idx + 1]) <= target_price and np.max(h[last_legout_idx + 1:]) < entry_price:
+                zt = "RBD" if is_legin_bull else "DBD"
+
+        if not zt:
+            idx += 1
+            continue
+
+        curr_price = round(float(c[-1]), 2)
+        dist_pct = abs(curr_price - entry_price) / curr_price if curr_price > 0 else 1.0
+        if dist_pct > 0.12:
+            idx += 1
+            continue
+
+        t_legin = pd.Timestamp(ts[idx-1])
+        is_gap = bool(o[legout_start] > h[base_end]) if direction == "BULL" else bool(o[legout_start] < l[base_end])
+        zlabel = zt + (" ⚡Gap" if is_gap else "")
+
+        print(f"OPT ZONE [{tf}] {opt_sym} -> {zlabel} | Entry:{entry_price} | LTP:{curr_price}", flush=True)
+        queue_item({
+            "time_frame": tf,
+            "option_name": opt_sym,
+            "token": str(tok),
+            "is_index": is_index,
+            "legin_date": t_legin.strftime("%Y-%m-%d %H:%M"),
+            "pattern_name": zlabel,
+            "htf_20ema": htf_trend,
+            "entry_price": entry_price,
+            "sl_price": sl_price,
+            "target_price": target_price,
+            "current_price": curr_price
+        })
+        idx = last_legout_idx + 1
+
+def main():
+    api = login()
+    df_all = load_instruments()
+    n100 = get_n100()
+
+    eq_df = df_all[(df_all["exch_seg"] == "NSE") & (df_all["symbol"].str.endswith("-EQ"))].copy()
+    eq_df["clean"] = eq_df["symbol"].str.replace("-EQ", "", regex=False)
+    eq_df = eq_df[eq_df["clean"].isin(n100)]
+    eq_map = dict(zip(eq_df["clean"], eq_df["token"]))
+
+    all_spot_tokens = [v["token"] for v in INDICES.values()] + list(eq_map.values())
+    spot_ltps = get_spot_ltps(api, all_spot_tokens)
+
+    nfo = df_all[(df_all["exch_seg"] == "NFO") & (df_all["instrumenttype"].isin(["OPTIDX", "OPTSTK"]))].copy()
+    nfo["exp_dt"] = pd.to_datetime(nfo["expiry"], format="%d%b%Y", errors="coerce")
+    nfo = nfo[nfo["exp_dt"] >= pd.Timestamp.now().normalize()]
+    nfo["strike_val"] = pd.to_numeric(nfo["strike"], errors="coerce") / 100.0
+
+    targets = list()
+
+    # 1. Index ATM +-1 Strike (Nearest Expiry)
+    for idx_name, info in INDICES.items():
+        spot = spot_ltps.get(info["token"])
+        if not spot:
+            continue
+        sub = nfo[nfo["name"] == idx_name]
+        if sub.empty:
+            continue
+        near_exp = sub["exp_dt"].min()
+        sub = sub[sub["exp_dt"] == near_exp]
+        atm = round(spot / info["step"]) * info["step"]
+        strikes = [atm - info["step"], atm, atm + info["step"]]
+        picked = sub[sub["strike_val"].isin(strikes)]
+        for _, r in picked.iterrows():
+            targets.append((r["symbol"], r["token"], True))
+
+    # 2. Nifty 100 Stock ATM Options (Nearest Expiry)
+    for sym, tk in eq_map.items():
+        spot = spot_ltps.get(str(tk))
+        if not spot:
+            continue
+        sub = nfo[nfo["name"] == sym]
+        if sub.empty:
+            continue
+        near_exp = sub["exp_dt"].min()
+        sub = sub[sub["exp_dt"] == near_exp]
+        avail_strikes = sub["strike_val"].unique()
+        if len(avail_strikes) == 0:
+            continue
+        atm_strike = min(avail_strikes, key=lambda x: abs(x - spot))
+        picked = sub[sub["strike_val"] == atm_strike]
+        for _, r in picked.iterrows():
+            targets.append((r["symbol"], r["token"], False))
+
+    print(f"Scanning {len(targets)} Option contracts across 5 timeframes...", flush=True)
+
+    for i, (opt_sym, tok, is_idx) in enumerate(targets, 1):
+        d1 = candles(api, "NFO", tok, "ONE_MINUTE", 15)
+        if d1 is not None and len(d1) >= 20:
+            df_15m = resamp(d1, "15min", "9h15min")
+            htf_trend = calc_htf_trend(df_15m)
+            for rule, tf_label in [("3min", "3m"), ("5min", "5m"), ("15min", "15m"), ("30min", "30m"), ("2h", "120m")]:
+                df_tf = df_15m if tf_label == "15m" else resamp(d1, rule, "9h15min")
+                scan_option(df_tf, opt_sym, tok, tf_label, is_idx, htf_trend)
+        time.sleep(0.25)
+        if i % 25 == 0:
+            print(f"Scanned {i}/{len(targets)} options...", flush=True)
+
+    flush_batch()
+    print("OPTIONS SCAN COMPLETED!", flush=True)
+
+if __name__ == "__main__":
+    main()
