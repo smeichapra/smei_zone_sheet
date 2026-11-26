@@ -147,9 +147,7 @@ def scan_option(df, opt_sym, tok, exch, tf, asset_cat, htf_trend):
     v = df["volume"].to_numpy()
     ts = df["timestamp"].to_numpy()
 
-    prev_c = np.empty_like(c)
-    prev_c = o
-    prev_c[1:] = c[:-1]
+    prev_c = np.concatenate(([o[0]], c[:-1]))
     rng = np.where((h - l) == 0, 0.0001, h - l)
     true_rng = np.maximum(h - l, np.maximum(np.abs(h - prev_c), np.abs(l - prev_c)))
     atr = pd.Series(true_rng).ewm(alpha=1/14, adjust=False).mean().to_numpy()
