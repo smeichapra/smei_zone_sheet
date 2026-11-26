@@ -346,7 +346,7 @@ def main():
     for cname in MCX_COMMODITIES:
         fsub = mcx_futs[mcx_futs["name"] == cname].sort_values("exp_dt")
         if not fsub.empty:
-            fut_tokens[cname] = str(fsub.iloc["token"])
+            fut_tokens[cname] = str(fsub["token"].iloc[0])
 
     mcx_spot_ltps = get_bulk_ltps(api, "MCX", list(fut_tokens.values()))
     mcx_opts = mcx_all[(mcx_all["instrumenttype"] == "OPTFUT") & (mcx_all["name"].isin(MCX_COMMODITIES))].copy()
