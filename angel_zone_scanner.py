@@ -12,6 +12,8 @@ SKEY = (os.environ.get("SHEET_SECRET_KEY") or "").strip()
 SURL = (os.environ.get("SCREENER_URL") or "").strip()
 
 BATCH_ITEMS = list()
+DEL_MAP = {}
+CORP_MAP = {}
 
 def flush_batch():
     global BATCH_ITEMS
@@ -72,6 +74,83 @@ def get_n500():
         except Exception:
             pass
     return set()
+
+def fetch_nse_institutional_data():
+    global DEL_MAP, CORP_MAP
+    sess = requests.Session()
+    nse_host = "www." + "nseindia" + ".com"
+    arch_host = "archives." + "nseindia" + ".com"
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+        "Accept": "*/*",
+        "Referer": "https://" + nse_host + "/"
+    }
+    try:
+        sess.get("https://" + nse_host + "/", headers=headers, timeout=15)
+    except Exception:
+        pass
+
+    # 1. FII / DII Daily Cash Data
+    fii_net, dii_net, fii_date = "N/A", "N/A", ""
+    try:
+        r_fii = sess.get("https://" + nse_host + "/api/fiidiiTradeReact", headers=headers, timeout=15)
+        if r_fii.status_code == 200:
+            for row in r_fii.json():
+                cat = str(row.get("category", "")).upper()
+                if "FII" in cat or "FPI" in cat:
+                    fii_net = str(row.get("netValue", "N/A"))
+                    fii_date = str(row.get("date", ""))
+                elif "DII" in cat:
+                    dii_net = str(row.get("netValue", "N/A"))
+    except Exception as e:
+        print(f"FII/DII fetch warning: {e}", flush=True)
+
+    # 2. Upcoming Corporate Actions & Board Meetings (Next 7 Days)
+    corp_map = {}
+    try:
+        from_d = datetime.now().strftime("%d-%m-%Y")
+        to_d = (datetime.now() + timedelta(days=7)).strftime("%d-%m-%Y")
+        r_corp = sess.get(f"https://{nse_host}/api/corporates-corporateActions?index=equities&from_date={from_d}&to_date={to_d}", headers=headers, timeout=15)
+        if r_corp.status_code == 200:
+            for item in r_corp.json():
+                sym = str(item.get("symbol", "")).strip()
+                subj = str(item.get("subject", "")).strip()[:22]
+                ex_dt = str(item.get("exDate", "")).strip()
+                if sym:
+                    corp_map[sym] = f"{subj} ({ex_dt})"
+        r_bm = sess.get(f"https://{nse_host}/api/corporate-board-meetings?index=equities&from_date={from_d}&to_date={to_d}", headers=headers, timeout=15)
+        if r_bm.status_code == 200:
+            for item in r_bm.json():
+                sym = str(item.get("bm_symbol", "")).strip()
+                bm_dt = str(item.get("bm_date", "")).strip()
+                if sym and sym not in corp_map:
+                    corp_map[sym] = f"Board Meet ({bm_dt})"
+    except Exception as e:
+        print(f"Corp Action warning: {e}", flush=True)
+
+    # 3. Heavy Delivery % (>= 50%) from NSE Daily MTO Report
+    del_map = {}
+    for back in range(0, 5):
+        dt_str = (datetime.now() - timedelta(days=back)).strftime("%d%m%Y")
+        url_mto = f"https://{arch_host}/archives/equities/mto/MTO_{dt_str}.DAT"
+        try:
+            r_mto = requests.get(url_mto, headers=headers, timeout=15)
+            if r_mto.status_code == 200 and "20," in r_mto.text:
+                for line in r_mto.text.splitlines():
+                    parts = line.split(",")
+                    if len(parts) >= 7 and parts[0].strip() == "20" and parts[3].strip() == "EQ":
+                        sym = parts[2].strip()
+                        del_pct = float(parts[6].strip())
+                        if del_pct >= 50.0:
+                            del_map[sym] = f"Del: {del_pct:.0f}%"
+                print(f"NSE Delivery loaded ({dt_str}): {len(del_map)} heavy delivery stocks", flush=True)
+                break
+        except Exception:
+            continue
+
+    DEL_MAP = del_map
+    CORP_MAP = corp_map
+    return fii_date, fii_net, dii_net
 
 def get_scr():
     if not SURL:
@@ -380,7 +459,20 @@ def scan(df, sym, tf, htf_tf="N/A", htf_ema_val=None):
             and (min(o[b], c[b]) - l[b]) > 0
             for b in range(base_start, base_end + 1)
         )
-        print(f"1:3 ZONE [{tf}] {sym} -> {zlabel} (HTF {htf_tf}: {htf_ema_val}) | Entry:{entry_price} | SL:{sl_price} | TP:{target_price}", flush=True)
+
+        # Heavy Delivery % & Corporate Action Tag
+        del_tag = DEL_MAP.get(sym, "")
+        corp_tag = CORP_MAP.get(sym, "")
+        if del_tag and corp_tag:
+            inst_events_str = f"{del_tag} | {corp_tag}"
+        elif del_tag:
+            inst_events_str = del_tag
+        elif corp_tag:
+            inst_events_str = corp_tag
+        else:
+            inst_events_str = "NA"
+
+        print(f"1:3 ZONE [{tf}] {sym} -> {zlabel} ({inst_events_str}) | Entry:{entry_price} | SL:{sl_price} | TP:{target_price}", flush=True)
         
         queue_item({
             "zone_id": f"{sym}-{entry_price}-{tf}-{t_legin.strftime('%Y%m%d%H%M')}-{zt}",
@@ -390,6 +482,7 @@ def scan(df, sym, tf, htf_tf="N/A", htf_ema_val=None):
             "zone_type": zlabel,
             "htf_tf": htf_tf,
             "htf_ema_val": htf_ema_val if htf_ema_val is not None else "",
+            "inst_events": inst_events_str,
             "is_multi": is_multi,
             "is_special": special_base,
             "is_single_base": is_single_base,
@@ -576,6 +669,22 @@ def track_history(api, smap):
     print(f"Dashboard tracked: {len(records)} open records, {len(updates)} updated", flush=True)
 
 api, smap, n500, scr = login(), get_tokens(), get_n500(), get_scr()
+
+# Fetch NSE FII/DII, Heavy Delivery % & Corporate Actions
+fii_date, fii_net, dii_net = fetch_nse_institutional_data()
+if fii_net != "N/A":
+    try:
+        requests.post(HOOK, json={
+            "secret_key": SKEY,
+            "action": "fii_dii",
+            "date": fii_date,
+            "fii": fii_net,
+            "dii": dii_net
+        }, timeout=20)
+        print(f"FII/DII Card Updated: FII={fii_net} | DII={dii_net}", flush=True)
+    except Exception as e:
+        print(f"FII/DII post error: {e}", flush=True)
+
 alls = n500.union(scr)
 print(f"Scanning {len(alls)} stocks...", flush=True)
 
