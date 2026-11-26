@@ -1,0 +1,25 @@
+name: Options Scanner
+
+on:
+  schedule:
+    - cron: "0 4,6,8 * * 1-5"   # 09:30, 11:30, 13:30 IST (Mon-Fri)
+  workflow_dispatch:
+
+jobs:
+  options_scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install pyotp requests numpy pandas smartapi-python websocket-client logzero
+      - run: python options_scan.py
+        env:
+          ANGEL_API_KEY: ${{ secrets.ANGEL_API_KEY }}
+          ANGEL_CLIENT_ID: ${{ secrets.ANGEL_CLIENT_ID }}
+          ANGEL_MPIN: ${{ secrets.ANGEL_MPIN }}
+          ANGEL_TOTP_SECRET: ${{ secrets.ANGEL_TOTP_SECRET }}
+          OPTIONS_SHEET_WEBHOOK: ${{ secrets.OPTIONS_SHEET_WEBHOOK }}
+          SHEET_SECRET_KEY: ${{ secrets.SHEET_SECRET_KEY }}
