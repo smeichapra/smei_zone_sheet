@@ -15,6 +15,8 @@ INDICES = {
     "FINNIFTY": {"token": "99926037", "step": 50},
 }
 
+MCX_COMMODITIES = ["CRUDEOIL", "NATURALGAS", "GOLD", "SILVER", "COPPER", "ZINC"]
+
 BATCH_ITEMS = list()
 SEEN_KEYS = set()
 
@@ -75,17 +77,17 @@ def load_instruments():
             print(f"ScripMaster warning: {e}", flush=True)
     raise Exception("Could not load Angel ScripMaster")
 
-def get_spot_ltps(api, token_list):
+def get_bulk_ltps(api, exch, token_list):
     ltps = dict()
     for i in range(0, len(token_list), 40):
         chunk = token_list[i:i+40]
         try:
-            res = api.getMarketData("LTP", {"NSE": chunk})
+            res = api.getMarketData("LTP", {exch: chunk})
             if res and res.get("status") and res.get("data"):
                 for item in res["data"].get("fetched", list()):
                     ltps[str(item["symbolToken"])] = float(item["ltp"])
         except Exception as e:
-            print(f"LTP fetch warning: {e}", flush=True)
+            print(f"{exch} LTP fetch warning: {e}", flush=True)
         time.sleep(0.3)
     return ltps
 
@@ -94,7 +96,7 @@ def candles(api, exch, tok, iv, days):
         "exchange": exch,
         "symboltoken": str(tok),
         "interval": iv,
-        "fromdate": (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d 09:15"),
+        "fromdate": (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d 09:00"),
         "todate": datetime.now().strftime("%Y-%m-%d %H:%M")
     }
     for _ in range(3):
@@ -135,7 +137,7 @@ def wick_ok(o, h, l, c, i):
     if c[i] < o[i]: return (c[i] - l[i]) > eps
     return (h[i] - c[i]) > eps and (c[i] - l[i]) > eps
 
-def scan_option(df, opt_sym, tok, tf, is_index, htf_trend):
+def scan_option(df, opt_sym, tok, exch, tf, asset_cat, htf_trend):
     if df is None or len(df) < 20:
         return
     o = df["open"].to_numpy()
@@ -146,7 +148,7 @@ def scan_option(df, opt_sym, tok, tf, is_index, htf_trend):
     ts = df["timestamp"].to_numpy()
 
     prev_c = np.empty_like(c)
-    prev_c[0] = o[0]
+    prev_c = o
     prev_c[1:] = c[:-1]
     rng = np.where((h - l) == 0, 0.0001, h - l)
     true_rng = np.maximum(h - l, np.maximum(np.abs(h - prev_c), np.abs(l - prev_c)))
@@ -261,12 +263,14 @@ def scan_option(df, opt_sym, tok, tf, is_index, htf_trend):
         is_gap = bool(o[legout_start] > h[base_end]) if direction == "BULL" else bool(o[legout_start] < l[base_end])
         zlabel = zt + (" ⚡Gap" if is_gap else "")
 
-        print(f"OPT ZONE [{tf}] {opt_sym} -> {zlabel} | Entry:{entry_price} | LTP:{curr_price}", flush=True)
+        print(f"OPT ZONE [{exch}|{tf}] {opt_sym} -> {zlabel} | Entry:{entry_price} | LTP:{curr_price}", flush=True)
         queue_item({
             "time_frame": tf,
             "option_name": opt_sym,
             "token": str(tok),
-            "is_index": is_index,
+            "exch": exch,
+            "category": asset_cat,
+            "is_index": (asset_cat == "INDEX"),
             "legin_date": t_legin.strftime("%Y-%m-%d %H:%M"),
             "pattern_name": zlabel,
             "htf_20ema": htf_trend,
@@ -281,6 +285,7 @@ def main():
     api = login()
     df_all = load_instruments()
     n100 = get_n100()
+    today_norm = pd.Timestamp.now().normalize()
 
     eq_df = df_all[(df_all["exch_seg"] == "NSE") & (df_all["symbol"].str.endswith("-EQ"))].copy()
     eq_df["clean"] = eq_df["symbol"].str.replace("-EQ", "", regex=False)
@@ -288,14 +293,14 @@ def main():
     eq_map = dict(zip(eq_df["clean"], eq_df["token"]))
 
     all_spot_tokens = [v["token"] for v in INDICES.values()] + list(eq_map.values())
-    spot_ltps = get_spot_ltps(api, all_spot_tokens)
+    spot_ltps = get_bulk_ltps(api, "NSE", all_spot_tokens)
 
     nfo = df_all[(df_all["exch_seg"] == "NFO") & (df_all["instrumenttype"].isin(["OPTIDX", "OPTSTK"]))].copy()
     nfo["exp_dt"] = pd.to_datetime(nfo["expiry"], format="%d%b%Y", errors="coerce")
-    nfo = nfo[nfo["exp_dt"] >= pd.Timestamp.now().normalize()]
+    nfo = nfo[nfo["exp_dt"] >= today_norm]
     nfo["strike_val"] = pd.to_numeric(nfo["strike"], errors="coerce") / 100.0
 
-    targets = list()
+    targets = list() # (option_symbol, token, exchange, category)
 
     # 1. Index ATM +-1 Strike (Nearest Expiry)
     for idx_name, info in INDICES.items():
@@ -311,7 +316,7 @@ def main():
         strikes = [atm - info["step"], atm, atm + info["step"]]
         picked = sub[sub["strike_val"].isin(strikes)]
         for _, r in picked.iterrows():
-            targets.append((r["symbol"], r["token"], True))
+            targets.append((r["symbol"], r["token"], "NFO", "INDEX"))
 
     # 2. Nifty 100 Stock ATM Options (Nearest Expiry)
     for sym, tk in eq_map.items():
@@ -329,24 +334,60 @@ def main():
         atm_strike = min(avail_strikes, key=lambda x: abs(x - spot))
         picked = sub[sub["strike_val"] == atm_strike]
         for _, r in picked.iterrows():
-            targets.append((r["symbol"], r["token"], False))
+            targets.append((r["symbol"], r["token"], "NFO", "STOCK"))
 
-    print(f"Scanning {len(targets)} Option contracts across 5 timeframes...", flush=True)
+    # 3. MCX Commodity ATM Options (CRUDEOIL, NATURALGAS, GOLD, SILVER, COPPER, ZINC)
+    mcx_all = df_all[df_all["exch_seg"] == "MCX"].copy()
+    mcx_all["exp_dt"] = pd.to_datetime(mcx_all["expiry"], format="%d%b%Y", errors="coerce")
+    mcx_all = mcx_all[mcx_all["exp_dt"] >= today_norm]
 
-    for i, (opt_sym, tok, is_idx) in enumerate(targets, 1):
-        d1 = candles(api, "NFO", tok, "ONE_MINUTE", 15)
+    mcx_futs = mcx_all[(mcx_all["instrumenttype"] == "FUTCOM") & (mcx_all["name"].isin(MCX_COMMODITIES))]
+    fut_tokens = dict()
+    for cname in MCX_COMMODITIES:
+        fsub = mcx_futs[mcx_futs["name"] == cname].sort_values("exp_dt")
+        if not fsub.empty:
+            fut_tokens[cname] = str(fsub.iloc["token"])
+
+    mcx_spot_ltps = get_bulk_ltps(api, "MCX", list(fut_tokens.values()))
+    mcx_opts = mcx_all[(mcx_all["instrumenttype"] == "OPTFUT") & (mcx_all["name"].isin(MCX_COMMODITIES))].copy()
+    mcx_opts["strike_val"] = pd.to_numeric(mcx_opts["strike"], errors="coerce") / 100.0
+
+    for cname, ftok in fut_tokens.items():
+        spot = mcx_spot_ltps.get(ftok)
+        if not spot:
+            continue
+        osub = mcx_opts[mcx_opts["name"] == cname]
+        if osub.empty:
+            continue
+        near_exp = osub["exp_dt"].min()
+        osub = osub[osub["exp_dt"] == near_exp]
+        avail_strikes = osub["strike_val"].unique()
+        if len(avail_strikes) == 0:
+            continue
+        # Pick closest ATM strike + 1 strike above/below for liquid commodities
+        sorted_strikes = sorted(avail_strikes, key=lambda x: abs(x - spot))
+        picked_strikes = sorted_strikes[:2]
+        picked = osub[osub["strike_val"].isin(picked_strikes)]
+        for _, r in picked.iterrows():
+            targets.append((r["symbol"], r["token"], "MCX", "COMMODITY"))
+
+    print(f"Scanning {len(targets)} Option contracts (Index + Nifty 100 + MCX) across 5 timeframes...", flush=True)
+
+    for i, (opt_sym, tok, exch, asset_cat) in enumerate(targets, 1):
+        offset_str = "9h00min" if exch == "MCX" else "9h15min"
+        d1 = candles(api, exch, tok, "ONE_MINUTE", 12)
         if d1 is not None and len(d1) >= 20:
-            df_15m = resamp(d1, "15min", "9h15min")
+            df_15m = resamp(d1, "15min", offset_str)
             htf_trend = calc_htf_trend(df_15m)
             for rule, tf_label in [("3min", "3m"), ("5min", "5m"), ("15min", "15m"), ("30min", "30m"), ("2h", "120m")]:
-                df_tf = df_15m if tf_label == "15m" else resamp(d1, rule, "9h15min")
-                scan_option(df_tf, opt_sym, tok, tf_label, is_idx, htf_trend)
+                df_tf = df_15m if tf_label == "15m" else resamp(d1, rule, offset_str)
+                scan_option(df_tf, opt_sym, tok, exch, tf_label, asset_cat, htf_trend)
         time.sleep(0.25)
         if i % 25 == 0:
             print(f"Scanned {i}/{len(targets)} options...", flush=True)
 
     flush_batch()
-    print("OPTIONS SCAN COMPLETED!", flush=True)
+    print("OPTIONS + MCX SCAN COMPLETED!", flush=True)
 
 if __name__ == "__main__":
     main()
