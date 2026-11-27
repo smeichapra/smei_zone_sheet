@@ -136,67 +136,6 @@ function updateKPIs() {
   document.getElementById('kpiNear').innerText = nearEq + nearOpt;
 }
 
-function renderTables() {
-  const q = document.getElementById('searchBox').value.toUpperCase();
-  const tf = document.getElementById('tfFilter').value;
-  const zf = document.getElementById('zoneFilter').value;
-
-  const matchFilter = (sym, t, z) => {
-    if (q && !String(sym).toUpperCase().includes(q)) return false;
-    if (tf !== "ALL" && String(t) !== tf) return false;
-    if (zf === "DEMAND" && !/DBR|RBR/.test(z)) return false;
-    if (zf === "SUPPLY" && !/RBD|DBD/.test(z)) return false;
-    return true;
-  };
-
-  let sortedEq = Array.from(eqData.zones || new Array()).filter(z => matchFilter(z.stock, z.tf, z.zone)).sort((a,b) => Number(a.dist) - Number(b.dist));
-  document.getElementById('tbEquity').innerHTML = sortedEq.map(z => {
-    let isBull = /DBR|RBR/.test(z.zone);
-    let dPct = (Number(z.dist) * 100).toFixed(2) + "%";
-    let tvInt = z.tf.replace('m','').replace('Daily','1D').replace('Weekly','1W').replace('Monthly','1M');
-    let tv = `https://tradingview.com{encodeURIComponent(z.stock)}&interval=${tvInt}`;
-    return `<tr>
-      <td><b>${z.tf}</b></td>
-      <td><a class="stk" href="${tv}" target="_blank">${z.stock} ↗</a></td>
-      <td><span class="pill ${isBull?'bull':'bear'}">${z.zone}</span></td>
-      <td>${z.ema}</td>
-      <td style="${String(z.inst).includes('|')?'color:var(--green);font-weight:700':''}">${z.inst}</td>
-      <td style="color:#60a5fa;font-weight:700">${Number(z.entry).toFixed(2)}</td>
-      <td style="color:var(--red)">${Number(z.sl).toFixed(2)}</td>
-      <td style="color:var(--green)">${Number(z.tp).toFixed(2)}</td>
-      <td><b>${Number(z.cmp || 0).toFixed(2)}</b></td>
-      <td><span class="pill ${Number(z.dist)<=0.005?'near':''}">${dPct}</span></td>
-    </tr>`;
-  }).join('');
-
-  let sortedOpt = Array.from(optData.options || new Array()).filter(o => matchFilter(o.name, o.tf, o.pattern)).sort((a,b) => Number(a.dist) - Number(b.dist));
-  document.getElementById('tbOptions').innerHTML = sortedOpt.map(o => {
-    let isBull = /DBR|RBR/.test(o.pattern);
-    let isIdx = /^(NIFTY|BANKNIFTY|FINNIFTY)/.test(o.name);
-    let isMcx = /^(CRUDEOIL|NATURALGAS|GOLD|SILVER|COPPER|ZINC)/.test(o.name);
-    let cls = isIdx ? 'idx-tag' : (isMcx ? 'mcx-tag' : '');
-    let dPct = (Number(o.dist) * 100).toFixed(2) + "%";
-    return `<tr>
-      <td><b>${o.tf}</b></td>
-      <td class="${cls}">${o.name}</td>
-      <td><span class="pill ${isBull?'bull':'bear'}">${o.pattern}</span></td>
-      <td>${o.ema}</td>
-      <td style="color:#60a5fa;font-weight:700">${Number(o.entry).toFixed(2)}</td>
-      <td style="color:var(--red)">${Number(o.sl).toFixed(2)}</td>
-      <td style="color:var(--green)">${Number(o.tp).toFixed(2)}</td>
-      <td><b>${Number(o.cmp || 0).toFixed(2)}</b></td>
-      <td><span class="pill ${Number(o.dist)<=0.005?'near':''}">${dPct}</span></td>
-    </tr>`;
-  }).join('');
-
-  let histRows = Array.from(eqData.dash || new Array()).reverse().slice(0, 150).filter(r => matchFilter(r.at(2), r.at(1), r.at(4)));
-  document.getElementById('tbHistory').innerHTML = histRows.map(r => {
-    let st = r.at(9);
-    let stCls = st === "TP HIT" ? "bull" : (st === "SL HIT" ? "bear" : "near");
-    return `<tr><td>${r.at(1)}</td><td><b>${r.at(2)}</b></td><td>${String(r.at(3)).substring(0,16)}</td><td>${r.at(4)}</td><td>${Number(r.at(6)).toFixed(2)}</td><td>${Number(r.at(7)).toFixed(2)}</td><td>${Number(r.at(8)).toFixed(2)}</td><td><span class="pill ${stCls}">${st}</span></td></tr>`;
-  }).join('');
-}
-
 loadAllData();
 setInterval(loadAllData, 60000);
 </script>
