@@ -8,18 +8,13 @@
   <script src="https://jsdelivr.net"></script>
   <style>
     body { background: radial-gradient(circle at top right, #0f1c2e, #070b12 65%); color: #e2e8f0; font-family: 'Inter', system-ui, sans-serif; }
-    .glass { background: rgba(17, 25, 40, 0.85); backdrop-filter: blur(10px); border: 1px solid rgba(56, 189, 248, 0.18); border-radius: 14px; }
-    .glass:hover { border-color: rgba(56, 189, 248, 0.45); transition: 0.2s; }
-    .pill-high { background: rgba(239, 68, 68, 0.2); color: #f87171; border: 1px solid rgba(248, 113, 113, 0.4); }
-    .pill-med  { background: rgba(245, 158, 11, 0.2); color: #fbbf24; border: 1px solid rgba(251, 191, 36, 0.4); }
+    .glass { background: rgba(17, 25, 40, 0.88); backdrop-filter: blur(10px); border: 1px solid rgba(56, 189, 248, 0.22); border-radius: 14px; }
+    .glass:hover { border-color: rgba(56, 189, 248, 0.5); transition: 0.2s; }
+    .pill-high { background: rgba(239, 68, 68, 0.22); color: #f87171; border: 1px solid rgba(248, 113, 113, 0.45); }
+    .pill-med  { background: rgba(245, 158, 11, 0.22); color: #fbbf24; border: 1px solid rgba(251, 191, 36, 0.45); }
   </style>
 </head>
 <body class="p-4 md:p-6">
-<script>
-  const EQUITY_WEBHOOK  = "https://script.google.com/macros/s/AKfycby-3GwXMC1r5omWuILfb4Ttg41RFIat9wCiyyntYz2vTOp-jtsMutnKBQmAIR4-4-nrgg/exec";
-  const OPTIONS_WEBHOOK = "https://script.google.com/macros/s/AKfycbzwmf_7JwYc660HkQqynhqHwqrCj3Avy_w8zmo0uvnInX5hfIIEF9CnSLG_IjB6N-M/exec";
-  const SECRET_KEY      = "SMEI@30Apr24";
-</script>
 
   <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-6 border-b border-slate-800 pb-4">
     <div>
@@ -27,7 +22,7 @@
         <span class="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-ping"></span>
         <h1 class="text-xl md:text-2xl font-bold tracking-wide text-white">MACROECONOMIC INDICATORS & CORRELATION DASHBOARD</h1>
       </div>
-      <p class="text-xs text-slate-400 mt-1" id="lastSync">Live Data: US Federal Reserve (FRED), Yahoo Finance & Forex Factory</p>
+      <p class="text-xs text-slate-400 mt-1" id="lastSync">Connecting to Macro Data...</p>
     </div>
     <div class="flex items-center gap-3 flex-wrap">
       <a href="index.html" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-semibold text-cyan-300">← Back to Zone & Options Terminal</a>
@@ -38,7 +33,7 @@
   </div>
 
   <div class="mb-2 flex items-center justify-between">
-    <h2 class="text-xs font-bold uppercase tracking-wider text-cyan-400">1. Core Economic Indicators (FRED Official Data + Trend)</h2>
+    <h2 class="text-xs font-bold uppercase tracking-wider text-cyan-400">1. Core Economic Indicators (Official Data + Trajectory)</h2>
     <span class="text-[11px] text-slate-400">Monthly / Quarterly Trajectory</span>
   </div>
   <div id="econGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-7"></div>
@@ -134,22 +129,22 @@ async function init() {
   try {
     const res = await fetch("macro_data.json?t=" + Date.now());
     DATA = await res.json();
-    document.getElementById("lastSync").innerText = `Live Data: FRED, Yahoo Finance & Forex Factory | Updated: ${DATA.updated_at}`;
+    document.getElementById("lastSync").innerText = "Live Data: FRED, Yahoo Finance & Forex Factory | Updated: " + (DATA.updated_at || "Latest");
 
-    renderCardGrid("econGrid", DATA.econ_cards, "bar");
-    renderCardGrid("mktGrid", DATA.mkt_cards, "line");
+    renderCardGrid("econGrid", DATA.econ_cards || new Array(), "bar");
+    renderCardGrid("mktGrid", DATA.mkt_cards || new Array(), "line");
     setupCompareSelectors();
     renderCompareChart();
     renderEvents();
     updateRegime();
   } catch (e) {
-    document.getElementById("lastSync").innerText = "Please run 'Update Macro & Economic Dashboard' workflow on GitHub Actions once.";
+    document.getElementById("lastSync").innerText = "Error loading macro_data.json: " + e.message;
   }
 }
 
 function updateRegime() {
-  const y = DATA.mkt_cards.find(x => x.id === "us10y");
-  const d = DATA.mkt_cards.find(x => x.id === "dxy");
+  const y = (DATA.mkt_cards || new Array()).find(x => x.id === "us10y");
+  const d = (DATA.mkt_cards || new Array()).find(x => x.id === "dxy");
   const badge = document.getElementById("regimeBadge");
   if (y && d) {
     if (y.chg <= 0 && d.chg <= 0) {
@@ -168,7 +163,7 @@ function updateRegime() {
 function renderCardGrid(containerId, list, chartType) {
   const box = document.getElementById(containerId);
   box.innerHTML = list.map((item, i) => {
-    const isUp = item.chg >= 0;
+    const isUp = Number(item.chg) >= 0;
     const arrow = isUp ? "▲" : "▼";
     const colorCls = isUp ? "text-emerald-400" : "text-red-400";
     const canvasId = `${containerId}_c_${i}`;
@@ -217,18 +212,17 @@ function renderCardGrid(containerId, list, chartType) {
 function setupCompareSelectors() {
   const sL = document.getElementById("selLeft");
   const sR = document.getElementById("selRight");
-  const opts = DATA.mkt_cards.map((m, i) => `<option value="${i}">${m.name}</option>`).join("");
+  const list = DATA.mkt_cards || new Array();
+  const opts = list.map((m, i) => `<option value="${i}">${m.name}</option>`).join("");
   sL.innerHTML = opts;
   sR.innerHTML = opts;
-  sL.value = 0;
-  sR.value = 6;
+  if (list.length > 6) { sL.value = 0; sR.value = 6; }
 }
 
 function renderCompareChart() {
-  const idxL = document.getElementById("selLeft").value || 0;
-  const idxR = document.getElementById("selRight").value || 1;
-  const itemL = DATA.mkt_cards.at(idxL);
-  const itemR = DATA.mkt_cards.at(idxR);
+  const list = DATA.mkt_cards || new Array();
+  const itemL = list.at(document.getElementById("selLeft").value || 0);
+  const itemR = list.at(document.getElementById("selRight").value || 1);
   if (!itemL || !itemR) return;
 
   if (mainChart) mainChart.destroy();
@@ -256,7 +250,7 @@ function renderCompareChart() {
 function renderEvents() {
   const f = document.getElementById("calFilter").value;
   const box = document.getElementById("eventsList");
-  const filtered = DATA.calendar.filter(e => {
+  const filtered = (DATA.calendar || new Array()).filter(e => {
     if (f === "High") return e.impact === "High";
     if (f === "USD") return e.country === "USD";
     return true;
