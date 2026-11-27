@@ -104,8 +104,8 @@ function switchTab(t, el) {
 async function loadAllData() {
   try {
     const [r1, r2] = await Promise.all([
-      fetch(`${EQUITY_WEBHOOK}?secret_key=${encodeURIComponent(SECRET_KEY)}&action=terminal`).then(r => r.json()),
-      fetch(`${OPTIONS_WEBHOOK}?secret_key=${encodeURIComponent(SECRET_KEY)}&action=terminal`).then(r => r.json())
+      fetch(`${EQUITY_WEBHOOK}?read_key=smei2026&action=terminal`).then(r => r.json()),
+      fetch(`${OPTIONS_WEBHOOK}?read_key=smei2026&action=terminal`).then(r => r.json())
     ]);
     eqData = r1; optData = r2;
     updateKPIs(); renderTables();
@@ -114,6 +114,7 @@ async function loadAllData() {
     document.getElementById('syncTime').innerText = "Sync Error — Check URLs & Deployment";
   }
 }
+
 
 function updateKPIs() {
   let tp = 0, sl = 0, active = 0;
