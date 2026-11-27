@@ -135,6 +135,82 @@ function updateKPIs() {
   let nearOpt = (optData.options || new Array()).filter(o => Number(o.dist) <= 0.005).length;
   document.getElementById('kpiNear').innerText = nearEq + nearOpt;
 }
+function getTvLink(sym, tf, isOption) {
+  let tvInt = String(tf || "1D").replace('m','').replace('Daily','1D').replace('Weekly','1W').replace('Monthly','1M');
+  let clean = String(sym || "").trim().toUpperCase();
+  let host = "www." + "tradingview" + ".com";
+  if (isOption) {
+    if (/^(CRUDEOIL|NATURALGAS|GOLD|SILVER|COPPER|ZINC)/.test(clean)) {
+      let baseMcx = clean.replace(/\d.*/, '');
+      return `https://${host}/chart/?symbol=MCX:${encodeURIComponent(baseMcx + '1!')}&interval=${tvInt}`;
+    }
+    let baseNse = clean.replace(/\d.*/, '');
+    return `https://${host}/chart/?symbol=NSE:${encodeURIComponent(baseNse)}&interval=${tvInt}`;
+  }
+  return `https://${host}/chart/?symbol=NSE:${encodeURIComponent(clean)}&interval=${tvInt}`;
+}
+
+function renderTables() {
+  const q = document.getElementById('searchBox').value.toUpperCase();
+  const tf = document.getElementById('tfFilter').value;
+  const zf = document.getElementById('zoneFilter').value;
+
+  const matchFilter = (sym, t, z) => {
+    if (q && !String(sym || "").toUpperCase().includes(q)) return false;
+    if (tf !== "ALL" && String(t || "") !== tf) return false;
+    if (zf === "DEMAND" && !/DBR|RBR/.test(String(z || ""))) return false;
+    if (zf === "SUPPLY" && !/RBD|DBD/.test(String(z || ""))) return false;
+    return true;
+  };
+
+  let sortedEq = Array.from(eqData.zones || new Array()).filter(z => matchFilter(z.stock, z.tf, z.zone)).sort((a,b) => Number(a.dist) - Number(b.dist));
+  document.getElementById('tbEquity').innerHTML = sortedEq.map(z => {
+    let isBull = /DBR|RBR/.test(String(z.zone || ""));
+    let dPct = (Number(z.dist || 0) * 100).toFixed(2) + "%";
+    let tv = getTvLink(z.stock, z.tf, false);
+    return `<tr>
+      <td><b>${z.tf}</b></td>
+      <td><a class="stk" href="${tv}" target="_blank">${z.stock} ↗</a></td>
+      <td><span class="pill ${isBull?'bull':'bear'}">${z.zone}</span></td>
+      <td>${z.ema}</td>
+      <td style="${String(z.inst).includes('|')?'color:var(--green);font-weight:700':''}">${z.inst}</td>
+      <td style="color:#60a5fa;font-weight:700">${Number(z.entry || 0).toFixed(2)}</td>
+      <td style="color:var(--red)">${Number(z.sl || 0).toFixed(2)}</td>
+      <td style="color:var(--green)">${Number(z.tp || 0).toFixed(2)}</td>
+      <td><b>${Number(z.cmp || 0).toFixed(2)}</b></td>
+      <td><span class="pill ${Number(z.dist)<=0.005?'near':''}">${dPct}</span></td>
+    </tr>`;
+  }).join('');
+
+  let sortedOpt = Array.from(optData.options || new Array()).filter(o => matchFilter(o.name, o.tf, o.pattern)).sort((a,b) => Number(a.dist) - Number(b.dist));
+  document.getElementById('tbOptions').innerHTML = sortedOpt.map(o => {
+    let isBull = /DBR|RBR/.test(String(o.pattern || ""));
+    let isIdx = /^(NIFTY|BANKNIFTY|FINNIFTY|MIDCPNIFTY)/.test(String(o.name || ""));
+    let isMcx = /^(CRUDEOIL|NATURALGAS|GOLD|SILVER|COPPER|ZINC)/.test(String(o.name || ""));
+    let cls = isIdx ? 'idx-tag' : (isMcx ? 'mcx-tag' : '');
+    let dPct = (Number(o.dist || 0) * 100).toFixed(2) + "%";
+    let tvOpt = getTvLink(o.name, o.tf, true);
+    return `<tr>
+      <td><b>${o.tf}</b></td>
+      <td><a class="stk ${cls}" href="${tvOpt}" target="_blank" style="${cls?'color:inherit':''}">${o.name} ↗</a></td>
+      <td><span class="pill ${isBull?'bull':'bear'}">${o.pattern}</span></td>
+      <td>${o.ema}</td>
+      <td style="color:#60a5fa;font-weight:700">${Number(o.entry || 0).toFixed(2)}</td>
+      <td style="color:var(--red)">${Number(o.sl || 0).toFixed(2)}</td>
+      <td style="color:var(--green)">${Number(o.tp || 0).toFixed(2)}</td>
+      <td><b>${Number(o.cmp || 0).toFixed(2)}</b></td>
+      <td><span class="pill ${Number(o.dist)<=0.005?'near':''}">${dPct}</span></td>
+    </tr>`;
+  }).join('');
+
+  let histRows = Array.from(eqData.dash || new Array()).reverse().slice(0, 150).filter(r => Array.isArray(r) && matchFilter(r.at(2), r.at(1), r.at(4)));
+  document.getElementById('tbHistory').innerHTML = histRows.map(r => {
+    let st = String(r.at(9) || "PENDING");
+    let stCls = st === "TP HIT" ? "bull" : (st === "SL HIT" ? "bear" : "near");
+    let tvHist = getTvLink(r.at(2), r.at(1), false);
+    return `<tr><td>${r.at(1)}</td><td><a class="stk" href="${tvHist}" target="_blank">${r.at(2)} ↗</a></td><td>${String(r.at(3) || "").substring(0,16)}</td><td>${r.at(4)}</td><td>${Number(r.at(6) || 0).toFixed(2)}</td><td>${Number(r.at(7) || 0).toFixed(2)}</td><td>${Number(r.at(8) || 0).toFixed(2)}</td><td><span class="pill ${stCls}">${st}</span></td></tr>`;
+  }).join('');
+}
 
 loadAllData();
 setInterval(loadAllData, 60000);
