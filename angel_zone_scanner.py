@@ -90,7 +90,6 @@ def fetch_nse_institutional_data():
     except Exception:
         pass
 
-    # 1. FII / DII Daily Cash Data
     fii_net, dii_net, fii_date = "N/A", "N/A", ""
     try:
         r_fii = sess.get("https://" + nse_host + "/api/fiidiiTradeReact", headers=headers, timeout=15)
@@ -105,7 +104,6 @@ def fetch_nse_institutional_data():
     except Exception as e:
         print(f"FII/DII fetch warning: {e}", flush=True)
 
-    # 2. Upcoming Corporate Actions & Board Meetings (Next 7 Days)
     corp_map = {}
     try:
         from_d = datetime.now().strftime("%d-%m-%Y")
@@ -128,7 +126,6 @@ def fetch_nse_institutional_data():
     except Exception as e:
         print(f"Corp Action warning: {e}", flush=True)
 
-    # 3. Heavy Delivery % (>= 50%) from NSE Daily MTO Report
     del_map = {}
     for back in range(0, 5):
         dt_str = (datetime.now() - timedelta(days=back)).strftime("%d%m%Y")
@@ -437,6 +434,7 @@ def scan(df, sym, tf, htf_tf="N/A", htf_ema_val=None):
             is_opp_base = bool(np.any(c[base_start : base_end + 1] > o[base_start : base_end + 1]))
 
         t_legin = pd.Timestamp(ts[idx-1])
+        t_legout = pd.Timestamp(ts[last_legout_idx])
         t_base = pd.Timestamp(ts[base_start])
         is_315 = False
         if not is_htf:
@@ -460,7 +458,6 @@ def scan(df, sym, tf, htf_tf="N/A", htf_ema_val=None):
             for b in range(base_start, base_end + 1)
         )
 
-        # Heavy Delivery % & Corporate Action Tag
         del_tag = DEL_MAP.get(sym, "")
         corp_tag = CORP_MAP.get(sym, "")
         if del_tag and corp_tag:
@@ -478,6 +475,7 @@ def scan(df, sym, tf, htf_tf="N/A", htf_ema_val=None):
             "zone_id": f"{sym}-{entry_price}-{tf}-{t_legin.strftime('%Y%m%d%H%M')}-{zt}",
             "stock": sym,
             "legin_date": t_legin.strftime("%Y-%m-%d %H:%M"),
+            "legout_date": t_legout.strftime("%Y-%m-%d %H:%M"),
             "date_style": date_style,
             "zone_type": zlabel,
             "htf_tf": htf_tf,
@@ -585,13 +583,16 @@ def eval_record(df, rec):
     is_long = tp > entry
     times = df["timestamp"].dt.strftime("%Y-%m-%d %H:%M").to_numpy()
     
-    mask = times > str(rec["legin_date"])
+    # हमेशा legout_date के बाद की कैंडल्स से ही ट्रैकिंग शुरू करें
+    start_dt = str(rec.get("legout_date") or rec["legin_date"])
+    mask = times > start_dt
     hi = df["high"].to_numpy()[mask]
     lo = df["low"].to_numpy()[mask]
     tt = times[mask]
     
+    skip = 0 if rec.get("legout_date") else 5
     status, entered_on, closed_on = "PENDING", "", ""
-    for t, hh, ll in zip(tt[2:], hi[2:], lo[2:]):
+    for t, hh, ll in zip(tt[skip:], hi[skip:], lo[skip:]):
         sl_hit = (ll <= sl) if is_long else (hh >= sl)
         tp_hit = (hh >= tp) if is_long else (ll <= tp)
         
@@ -651,6 +652,7 @@ def track_history(api, smap):
                         "time_frame": rec["time_frame"],
                         "stock": sym,
                         "legin_date": rec["legin_date"],
+                        "legout_date": rec.get("legout_date", ""),
                         "entry": rec["entry"],
                         "status": st,
                         "entered_on": ent,
@@ -670,7 +672,6 @@ def track_history(api, smap):
 
 api, smap, n500, scr = login(), get_tokens(), get_n500(), get_scr()
 
-# Fetch NSE FII/DII, Heavy Delivery % & Corporate Actions
 fii_date, fii_net, dii_net = fetch_nse_institutional_data()
 if fii_net != "N/A":
     try:
