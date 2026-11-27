@@ -1,129 +1,200 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Global Macroeconomic & Correlation Terminal</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  <style>
-    body { background: radial-gradient(circle at top right, #0f1c2e, #070b12 65%); color: #e2e8f0; font-family: 'Inter', system-ui, sans-serif; }
-    .glass { background: rgba(17, 25, 40, 0.88); backdrop-filter: blur(10px); border: 1px solid rgba(56, 189, 248, 0.22); border-radius: 14px; }
-    .glass:hover { border-color: rgba(56, 189, 248, 0.5); transition: 0.2s; }
-    .pill-high { background: rgba(239, 68, 68, 0.22); color: #f87171; border: 1px solid rgba(248, 113, 113, 0.45); }
-    .pill-med  { background: rgba(245, 158, 11, 0.22); color: #fbbf24; border: 1px solid rgba(251, 191, 36, 0.45); }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Global Macroeconomic & Correlation Terminal</title>
+<style>
+  :root { --bg:#070b14; --card:#111827; --border:#1f2937; --text:#e2e8f0; --muted:#94a3b8; --cyan:#38bdf8; --green:#10b981; --red:#ef4444; --amber:#f59e0b; }
+  * { box-sizing:border-box; margin:0; padding:0; font-family:'Segoe UI',system-ui,sans-serif; }
+  body { background:radial-gradient(circle at top right,#0f1c2e,#070b14 65%); color:var(--text); padding:20px; }
+  .topbar { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; border-bottom:1px solid var(--border); padding-bottom:14px; margin-bottom:22px; }
+  .topbar h1 { font-size:1.35rem; color:#fff; letter-spacing:0.4px; display:flex; align-items:center; gap:8px; }
+  .dot { width:10px; height:10px; border-radius:50%; background:var(--cyan); display:inline-block; }
+  .sub { font-size:0.78rem; color:var(--muted); margin-top:4px; }
+  .btn-back { background:#1e293b; color:var(--cyan); border:1px solid rgba(56,189,248,0.4); padding:7px 14px; border-radius:8px; text-decoration:none; font-size:0.8rem; font-weight:700; }
+  .regime { padding:7px 14px; border-radius:8px; font-size:0.8rem; font-weight:700; background:rgba(16,185,129,0.15); color:var(--green); border:1px solid rgba(16,185,129,0.4); }
+  .sec-title { font-size:0.78rem; font-weight:700; text-transform:uppercase; letter-spacing:0.8px; color:var(--cyan); margin:18px 0 10px; }
+  .grid-4 { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:14px; margin-bottom:24px; }
+  .grid-main { display:grid; grid-template-columns:2fr 1.1fr; gap:16px; margin-bottom:24px; }
+  @media(max-width:900px){ .grid-main{ grid-template-columns:1fr; } }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; display:flex; flex-direction:column; justify-content:space-between; }
+  .card:hover { border-color:rgba(56,189,248,0.5); }
+  .c-head { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; }
+  .c-name { font-size:0.82rem; font-weight:700; color:#cbd5e1; }
+  .c-chg { font-size:0.8rem; font-weight:700; }
+  .up { color:var(--green); } .dn { color:var(--red); }
+  .c-val { font-size:1.65rem; font-weight:800; color:#fff; margin:6px 0; }
+  .c-desc { font-size:0.74rem; color:var(--muted); line-height:1.35; margin-bottom:10px; }
+  .svg-box { width:100%; height:75px; background:#0b1120; border-radius:8px; padding:4px; }
+  .big-svg { width:100%; height:220px; background:#0b1120; border-radius:10px; padding:10px; margin-top:10px; }
+  select { background:#0f172a; color:#fff; border:1px solid #334155; padding:6px 10px; border-radius:6px; font-size:0.78rem; }
+  .ev-list { max-height:270px; overflow-y:auto; display:flex; flex-direction:column; gap:8px; margin-top:10px; }
+  .ev-item { background:#0b1120; border:1px solid #1e293b; border-radius:8px; padding:10px; display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .pill { padding:2px 6px; border-radius:4px; font-size:0.68rem; font-weight:700; }
+  .p-high { background:rgba(239,68,68,0.2); color:#f87171; }
+  .p-med { background:rgba(245,158,11,0.2); color:#fbbf24; }
+  table { width:100%; border-collapse:collapse; font-size:0.82rem; margin-top:10px; }
+  th { background:#0f172a; color:var(--muted); text-align:left; padding:10px; font-size:0.75rem; text-transform:uppercase; }
+  td { padding:10px; border-top:1px solid var(--border); color:#cbd5e1; }
+</style>
 </head>
-<body class="p-4 md:p-6">
+<body>
 
-  <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-6 border-b border-slate-800 pb-4">
-    <div>
-      <div class="flex items-center gap-2">
-        <span class="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-ping"></span>
-        <h1 class="text-xl md:text-2xl font-bold tracking-wide text-white">MACROECONOMIC INDICATORS & CORRELATION DASHBOARD</h1>
+<div class="topbar">
+  <div>
+    <h1><span class="dot"></span> MACROECONOMIC INDICATORS & CORRELATION DASHBOARD</h1>
+    <div class="sub" id="lastSync">Loading live data...</div>
+  </div>
+  <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+    <a href="index.html" class="btn-back">← Back to Zone & Options Terminal</a>
+    <div class="regime" id="regimeBadge">Calculating Macro Regime...</div>
+  </div>
+</div>
+
+<div class="sec-title">1. Core Economic Indicators (Official Trajectory)</div>
+<div class="grid-4" id="econGrid"></div>
+
+<div class="grid-main">
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+      <div>
+        <div style="font-size:0.9rem;font-weight:700;color:#fff;">2. LIVE INTER-MARKET CORRELATION EXPLORER</div>
+        <div style="font-size:0.73rem;color:var(--muted);">Compare any two global drivers side-by-side (Cyan vs Amber)</div>
       </div>
-      <p class="text-xs text-slate-400 mt-1" id="lastSync">Connecting to Macro Data...</p>
-    </div>
-    <div class="flex items-center gap-3 flex-wrap">
-      <a href="index.html" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-semibold text-cyan-300">← Back to Zone & Options Terminal</a>
-      <div id="regimeBadge" class="px-3 py-1.5 rounded-lg bg-emerald-950/80 border border-emerald-600/50 text-xs font-bold text-emerald-400">
-        Calculating Macro Regime...
+      <div style="display:flex;gap:6px;align-items:center;">
+        <select id="selLeft" onchange="renderDualSvg()"></select>
+        <span style="font-size:0.75rem;color:var(--muted);">vs</span>
+        <select id="selRight" onchange="renderDualSvg()"></select>
       </div>
     </div>
+    <div class="big-svg" id="dualChartBox"></div>
   </div>
 
-  <div class="mb-2 flex items-center justify-between">
-    <h2 class="text-xs font-bold uppercase tracking-wider text-cyan-400">1. Core Economic Indicators (Official Data + Trajectory)</h2>
-    <span class="text-[11px] text-slate-400">Monthly / Quarterly Trajectory</span>
-  </div>
-  <div id="econGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-7"></div>
-
-  <div class="grid grid-cols-1 lg:grid-cols-3 gap-5 mb-7">
-    <div class="glass p-4 lg:col-span-2">
-      <div class="flex flex-wrap justify-between items-center gap-2 mb-3">
-        <div>
-          <h2 class="text-sm font-bold text-white uppercase">2. Live Inter-Market Correlation Explorer</h2>
-          <p class="text-[11px] text-slate-400">Compare any two indicators side-by-side to spot divergence or confirmation</p>
-        </div>
-        <div class="flex gap-2">
-          <select id="selLeft" onchange="renderCompareChart()" class="bg-slate-900 border border-slate-700 text-xs rounded-lg px-2.5 py-1.5 text-cyan-300 font-semibold"></select>
-          <span class="text-xs text-slate-500 self-center">vs</span>
-          <select id="selRight" onchange="renderCompareChart()" class="bg-slate-900 border border-slate-700 text-xs rounded-lg px-2.5 py-1.5 text-amber-300 font-semibold"></select>
-        </div>
-      </div>
-      <div class="h-64"><canvas id="compareCanvas"></canvas></div>
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <div style="font-size:0.9rem;font-weight:700;color:#fff;">UPCOMING ECONOMIC EVENTS</div>
+      <select id="calFilter" onchange="renderEvents()">
+        <option value="ALL">High & Med</option>
+        <option value="High">High Impact</option>
+        <option value="USD">USD Only</option>
+      </select>
     </div>
-
-    <div class="glass p-4">
-      <div class="flex justify-between items-center mb-3">
-        <h2 class="text-sm font-bold text-white uppercase">Upcoming Economic Events</h2>
-        <select id="calFilter" onchange="renderEvents()" class="bg-slate-900 border border-slate-700 text-[11px] rounded px-2 py-1 text-slate-300">
-          <option value="ALL">High & Med</option>
-          <option value="High">High Impact</option>
-          <option value="USD">USD Only</option>
-        </select>
-      </div>
-      <div class="overflow-y-auto max-h-64 pr-1 space-y-2" id="eventsList"></div>
-    </div>
+    <div class="ev-list" id="eventsList"></div>
   </div>
+</div>
 
-  <div class="mb-2 flex items-center justify-between">
-    <h2 class="text-xs font-bold uppercase tracking-wider text-cyan-400">3. Global Yields, Currency, Commodities & Indices (14-Day Trend)</h2>
-    <span class="text-[11px] text-slate-400">Daily Live Pulse</span>
-  </div>
-  <div id="mktGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-7"></div>
+<div class="sec-title">3. Global Yields, Currency, Commodities & Indices (14-Day Trend)</div>
+<div class="grid-4" id="mktGrid"></div>
 
-  <div class="glass p-5">
-    <h2 class="text-sm font-bold text-white uppercase mb-3">4. Easy Correlation Matrix — How Global Indicators Move Indian Markets</h2>
-    <div class="overflow-x-auto">
-      <table class="w-full text-left text-xs border-collapse">
-        <thead class="bg-slate-900/90 text-slate-400 uppercase">
-          <tr>
-            <th class="p-3">Indicator Pair</th>
-            <th class="p-3">Correlation Type</th>
-            <th class="p-3">When Indicator 1 Rises (▲)</th>
-            <th class="p-3">Impact on Indian Stocks & Sectors</th>
-          </tr>
-        </thead>
-        <tbody class="divide-y divide-slate-800 text-slate-300">
-          <tr>
-            <td class="p-3 font-bold text-cyan-300">US 10Y Bond Yield ↔ Nifty / IT</td>
-            <td class="p-3"><span class="px-2 py-0.5 rounded bg-red-950 text-red-400 font-bold">Inverse (-0.78)</span></td>
-            <td class="p-3">Yields Spike ▲ → Global liquidity tightens</td>
-            <td class="p-3">FIIs pull money out; <b>Nifty IT & Banks face selling pressure</b>.</td>
-          </tr>
-          <tr>
-            <td class="p-3 font-bold text-cyan-300">US Dollar Index (DXY) ↔ Gold & Emerging Mkts</td>
-            <td class="p-3"><span class="px-2 py-0.5 rounded bg-red-950 text-red-400 font-bold">Inverse (-0.82)</span></td>
-            <td class="p-3">DXY Rises ▲ → Rupee (INR) weakens</td>
-            <td class="p-3"><b>Gold & Nifty fall</b>; <b>IT & Pharma exporters (INFY, SUNPHARMA) gain</b>.</td>
-          </tr>
-          <tr>
-            <td class="p-3 font-bold text-cyan-300">Brent Crude Oil ↔ Paints, Aviation & OMCs</td>
-            <td class="p-3"><span class="px-2 py-0.5 rounded bg-red-950 text-red-400 font-bold">Inverse (-0.75)</span></td>
-            <td class="p-3">Crude Oil Rises ▲ → Raw material costs jump</td>
-            <td class="p-3"><b>ONGC/OIL gain</b>; <b>ASIANPAINT, PIDILITIND, INDIGO, BPCL lose</b>.</td>
-          </tr>
-          <tr>
-            <td class="p-3 font-bold text-cyan-300">NASDAQ 100 ↔ Nifty IT Index</td>
-            <td class="p-3"><span class="px-2 py-0.5 rounded bg-emerald-950 text-emerald-400 font-bold">Positive (+0.86)</span></td>
-            <td class="p-3">NASDAQ Rallies ▲ → US Tech spending strong</td>
-            <td class="p-3">Direct gap-up trigger for <b>INFY, TCS, HCLTECH, WIPRO, COFORGE</b>.</td>
-          </tr>
-          <tr>
-            <td class="p-3 font-bold text-cyan-300">US CPI Inflation ↔ Fed Interest Rate</td>
-            <td class="p-3"><span class="px-2 py-0.5 rounded bg-emerald-950 text-emerald-400 font-bold">Positive (+0.85)</span></td>
-            <td class="p-3">CPI Cools Down ▼ → Fed cuts interest rates</td>
-            <td class="p-3"><b>Strongest Risk-On Bullish trigger</b> for Nifty, Auto, Realty & Gold.</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
+<div class="card">
+  <div style="font-size:0.9rem;font-weight:700;color:#fff;">4. EASY CORRELATION MATRIX — HOW GLOBAL INDICATORS MOVE INDIAN MARKETS</div>
+  <div style="overflow-x:auto;">
+    <table>
+      <thead><tr><th>Indicator Pair</th><th>Correlation</th><th>When Indicator 1 Rises (▲)</th><th>Impact on Indian Stocks & Sectors</th></tr></thead>
+      <tbody>
+        <tr><td><b style="color:var(--cyan)">US 10Y Bond Yield ↔ Nifty / IT</b></td><td><span class="pill p-high">Inverse (-0.78)</span></td><td>Yields Spike ▲ → Global liquidity tightens</td><td>FIIs pull money out; <b>Nifty IT & Banks face selling pressure</b>.</td></tr>
+        <tr><td><b style="color:var(--cyan)">US Dollar Index (DXY) ↔ Gold & Nifty</b></td><td><span class="pill p-high">Inverse (-0.82)</span></td><td>DXY Rises ▲ → Rupee (INR) weakens</td><td><b>Gold & Nifty fall</b>; <b>IT & Pharma exporters (INFY, SUNPHARMA) gain</b>.</td></tr>
+        <tr><td><b style="color:var(--cyan)">Brent Crude Oil ↔ Paints & Aviation</b></td><td><span class="pill p-high">Inverse (-0.75)</span></td><td>Crude Oil Rises ▲ → Raw material costs jump</td><td><b>ONGC/OIL gain</b>; <b>ASIANPAINT, PIDILITIND, INDIGO, BPCL lose</b>.</td></tr>
+        <tr><td><b style="color:var(--cyan)">NASDAQ 100 ↔ Nifty IT Index</b></td><td><span class="pill" style="background:rgba(16,185,129,0.2);color:#34d399;">Positive (+0.86)</span></td><td>NASDAQ Rallies ▲ → US Tech spending strong</td><td>Direct gap-up trigger for <b>INFY, TCS, HCLTECH, WIPRO, COFORGE</b>.</td></tr>
+        <tr><td><b style="color:var(--cyan)">US CPI Inflation ↔ Fed Interest Rate</b></td><td><span class="pill" style="background:rgba(16,185,129,0.2);color:#34d399;">Positive (+0.85)</span></td><td>CPI Cools Down ▼ → Fed cuts interest rates</td><td><b>Strongest Risk-On Bullish trigger</b> for Nifty, Auto, Realty & Gold.</td></tr>
+      </tbody>
+    </table>
   </div>
+</div>
 
 <script>
-let DATA = { econ_cards: [], mkt_cards: [], calendar: [] };
-let mainChart = null;
+let DATA = { econ_cards: new Array(), mkt_cards: new Array(), calendar: new Array() };
+
+function buildMiniSvg(vals, isBar, color) {
+  if (!vals || vals.length < 2) return "";
+  const w = 220, h = 65, pad = 6;
+  const min = Math.min.apply(null, vals), max = Math.max.apply(null, vals);
+  const span = (max - min) || 1;
+  if (isBar) {
+    const bw = (w - pad * 2) / vals.length - 3;
+    const bars = vals.map((v, i) => {
+      const bh = Math.max(6, ((v - min) / span) * (h - pad * 2));
+      const x = pad + i * ((w - pad * 2) / vals.length);
+      const y = h - pad - bh;
+      return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${Math.max(4, bw).toFixed(1)}" height="${bh.toFixed(1)}" rx="2" fill="${color}" opacity="0.8"/>`;
+    }).join("");
+    return `<svg viewBox="0 0 ${w} ${h}" width="100%" height="100%">${bars}</svg>`;
+  } else {
+    const pts = vals.map((v, i) => {
+      const x = pad + (i / (vals.length - 1)) * (w - pad * 2);
+      const y = h - pad - ((v - min) / span) * (h - pad * 2);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    }).join(" ");
+    return `<svg viewBox="0 0 ${w} ${h}" width="100%" height="100%"><polyline fill="none" stroke="${color}" stroke-width="2.5" stroke-linecap="round" points="${pts}"/></svg>`;
+  }
+}
+
+function renderDualSvg() {
+  const list = DATA.mkt_cards || new Array();
+  const a = list.at(document.getElementById("selLeft").value || 0);
+  const b = list.at(document.getElementById("selRight").value || 1);
+  const box = document.getElementById("dualChartBox");
+  if (!a || !b || !a.history.length || !b.history.length) return;
+
+  const w = 600, h = 190, pad = 16;
+  const normPts = (arr) => {
+    const min = Math.min.apply(null, arr), max = Math.max.apply(null, arr), span = (max - min) || 1;
+    return arr.map((v, i) => {
+      const x = pad + (i / (arr.length - 1)) * (w - pad * 2);
+      const y = h - pad - ((v - min) / span) * (h - pad * 2);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    }).join(" ");
+  };
+
+  box.innerHTML = `
+    <div style="display:flex;gap:16px;font-size:0.75rem;margin-bottom:4px;">
+      <span style="color:#38bdf8;font-weight:700;">● ${a.name} (${a.val})</span>
+      <span style="color:#f59e0b;font-weight:700;">● ${b.name} (${b.val})</span>
+    </div>
+    <svg viewBox="0 0 ${w} ${h}" width="100%" height="88%">
+      <polyline fill="none" stroke="#38bdf8" stroke-width="3" points="${normPts(a.history)}"/>
+      <polyline fill="none" stroke="#f59e0b" stroke-width="3" stroke-dasharray="5,3" points="${normPts(b.history)}"/>
+    </svg>`;
+}
+
+function renderCards(id, list, isBar) {
+  document.getElementById(id).innerHTML = list.map(it => {
+    const up = Number(it.chg) >= 0;
+    const color = up ? "#10b981" : "#38bdf8";
+    return `<div class="card">
+      <div>
+        <div class="c-head">
+          <span class="c-name">${it.name}</span>
+          <span class="c-chg ${up ? 'up' : 'dn'}">${up ? '▲ +' : '▼ '}${it.chg}%</span>
+        </div>
+        <div class="c-val">${it.unit === '$' || it.unit === '₹' ? it.unit : ''}${it.val}${it.unit === '%' ? '%' : ''}</div>
+        <div class="c-desc">${it.desc}</div>
+      </div>
+      <div class="svg-box">${buildMiniSvg(it.history, isBar, color)}</div>
+    </div>`;
+  }).join("");
+}
+
+function renderEvents() {
+  const f = document.getElementById("calFilter").value;
+  const rows = (DATA.calendar || new Array()).filter(e => f === "ALL" || (f === "High" && e.impact === "High") || (f === "USD" && e.country === "USD"));
+  document.getElementById("eventsList").innerHTML = rows.length ? rows.map(ev => `
+    <div class="ev-item">
+      <div>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <span style="font-size:0.72rem;font-weight:700;color:var(--cyan);">${ev.date}</span>
+          <span class="pill" style="background:#1e293b;color:#fff;">${ev.country}</span>
+          <span class="pill ${ev.impact === 'High' ? 'p-high' : 'p-med'}">${ev.impact}</span>
+        </div>
+        <div style="font-size:0.78rem;font-weight:600;color:#e2e8f0;margin-top:4px;">${ev.title}</div>
+      </div>
+      <div style="text-align:right;font-size:0.72rem;white-space:nowrap;">
+        <div style="color:var(--cyan);font-weight:700;">Est: ${ev.forecast}</div>
+        <div style="color:var(--muted);">Prev: ${ev.previous}</div>
+      </div>
+    </div>`).join("") : `<div style="color:var(--muted);font-size:0.8rem;">No upcoming high/medium events in feed.</div>`;
+}
 
 async function init() {
   try {
@@ -131,149 +202,28 @@ async function init() {
     DATA = await res.json();
     document.getElementById("lastSync").innerText = "Live Data: FRED, Yahoo Finance & Forex Factory | Updated: " + (DATA.updated_at || "Latest");
 
-    renderCardGrid("econGrid", DATA.econ_cards || [], "bar");
-    renderCardGrid("mktGrid", DATA.mkt_cards || [], "line");
-    setupCompareSelectors();
-    renderCompareChart();
+    renderCards("econGrid", DATA.econ_cards || new Array(), true);
+    renderCards("mktGrid", DATA.mkt_cards || new Array(), false);
+
+    const list = DATA.mkt_cards || new Array();
+    const opts = list.map((m, i) => `<option value="${i}">${m.name}</option>`).join("");
+    document.getElementById("selLeft").innerHTML = opts;
+    document.getElementById("selRight").innerHTML = opts;
+    if (list.length > 6) { document.getElementById("selLeft").value = 0; document.getElementById("selRight").value = 6; }
+    renderDualSvg();
     renderEvents();
-    updateRegime();
+
+    const y = list.find(x => x.id === "us10y"), d = list.find(x => x.id === "dxy");
+    const badge = document.getElementById("regimeBadge");
+    if (y && d) {
+      if (y.chg <= 0 && d.chg <= 0) badge.innerText = "REGIME: RISK-ON (Bullish)";
+      else if (y.chg > 0.4 && d.chg > 0.2) { badge.innerText = "REGIME: RISK-OFF (Caution)"; badge.style.color = "#f87171"; }
+      else { badge.innerText = "REGIME: BALANCED / MIXED"; badge.style.color = "#fbbf24"; }
+    }
   } catch (e) {
     document.getElementById("lastSync").innerText = "Error: " + e.message;
   }
 }
-
-function updateRegime() {
-  const y = (DATA.mkt_cards || []).find(x => x.id === "us10y");
-  const d = (DATA.mkt_cards || []).find(x => x.id === "dxy");
-  const badge = document.getElementById("regimeBadge");
-  if (y && d) {
-    if (y.chg <= 0 && d.chg <= 0) {
-      badge.innerText = "REGIME: RISK-ON (Yields & DXY Falling — Bullish)";
-      badge.className = "px-3 py-1.5 rounded-lg bg-emerald-950/90 border border-emerald-500/50 text-xs font-bold text-emerald-400";
-    } else if (y.chg > 0.4 && d.chg > 0.2) {
-      badge.innerText = "REGIME: RISK-OFF (Yields & DXY Rising — Defensive)";
-      badge.className = "px-3 py-1.5 rounded-lg bg-red-950/90 border border-red-500/50 text-xs font-bold text-red-400";
-    } else {
-      badge.innerText = "REGIME: BALANCED / MIXED";
-      badge.className = "px-3 py-1.5 rounded-lg bg-amber-950/90 border border-amber-500/50 text-xs font-bold text-amber-300";
-    }
-  }
-}
-
-function renderCardGrid(containerId, list, chartType) {
-  const box = document.getElementById(containerId);
-  box.innerHTML = list.map((item, i) => {
-    const isUp = Number(item.chg) >= 0;
-    const arrow = isUp ? "▲" : "▼";
-    const colorCls = isUp ? "text-emerald-400" : "text-red-400";
-    const canvasId = `${containerId}_c_${i}`;
-    return `<div class="glass p-4 flex flex-col justify-between">
-      <div>
-        <div class="flex justify-between items-start">
-          <span class="text-xs font-bold text-slate-300">${item.name}</span>
-          <span class="text-xs font-bold ${colorCls}">${arrow} ${isUp ? "+" : ""}${item.chg}%</span>
-        </div>
-        <div class="text-2xl font-extrabold text-white mt-1">${item.unit === "$" || item.unit === "₹" ? item.unit : ""}${item.val}${item.unit === "%" ? "%" : ""}</div>
-        <p class="text-[11px] text-slate-400 mt-1 leading-snug">${item.desc}</p>
-      </div>
-      <div class="h-24 mt-3"><canvas id="${canvasId}"></canvas></div>
-    </div>`;
-  }).join("");
-
-  list.forEach((item, i) => {
-    const ctx = document.getElementById(`${containerId}_c_${i}`);
-    if (!ctx || !item.history || item.history.length === 0) return;
-    new Chart(ctx, {
-      type: chartType,
-      data: {
-        labels: item.dates,
-        datasets: [{
-          data: item.history,
-          borderColor: "#38bdf8",
-          backgroundColor: chartType === "bar" ? "rgba(56, 189, 248, 0.55)" : "rgba(56, 189, 248, 0.14)",
-          borderRadius: 4,
-          fill: true,
-          tension: 0.35,
-          pointRadius: 2
-        }]
-      },
-      options: {
-        maintainAspectRatio: false,
-        plugins: { legend: { display: false } },
-        scales: {
-          x: { ticks: { color: "#64748b", font: { size: 9 }, maxTicksLimit: 5 }, grid: { display: false } },
-          y: { ticks: { color: "#64748b", font: { size: 9 }, maxTicksLimit: 4 }, grid: { color: "rgba(51,65,85,0.3)" } }
-        }
-      }
-    });
-  });
-}
-
-function setupCompareSelectors() {
-  const sL = document.getElementById("selLeft");
-  const sR = document.getElementById("selRight");
-  const list = DATA.mkt_cards || [];
-  const opts = list.map((m, i) => `<option value="${i}">${m.name}</option>`).join("");
-  sL.innerHTML = opts;
-  sR.innerHTML = opts;
-  if (list.length > 6) { sL.value = 0; sR.value = 6; }
-}
-
-function renderCompareChart() {
-  const list = DATA.mkt_cards || [];
-  const itemL = list[document.getElementById("selLeft").value || 0];
-  const itemR = list[document.getElementById("selRight").value || 1];
-  if (!itemL || !itemR) return;
-
-  if (mainChart) mainChart.destroy();
-  mainChart = new Chart(document.getElementById("compareCanvas"), {
-    type: "line",
-    data: {
-      labels: itemL.dates,
-      datasets: [
-        { label: itemL.name, data: itemL.history, borderColor: "#38bdf8", backgroundColor: "rgba(56,189,248,0.1)", yAxisID: "y", tension: 0.35, fill: true },
-        { label: itemR.name, data: itemR.history, borderColor: "#f59e0b", yAxisID: "y1", tension: 0.35 }
-      ]
-    },
-    options: {
-      maintainAspectRatio: false,
-      plugins: { legend: { labels: { color: "#e2e8f0", font: { size: 11 } } } },
-      scales: {
-        x: { ticks: { color: "#94a3b8", font: { size: 10 } }, grid: { color: "rgba(51,65,85,0.25)" } },
-        y: { type: "linear", position: "left", ticks: { color: "#38bdf8", font: { size: 10 } }, grid: { color: "rgba(51,65,85,0.25)" } },
-        y1: { type: "linear", position: "right", ticks: { color: "#f59e0b", font: { size: 10 } }, grid: { drawOnChartArea: false } }
-      }
-    }
-  });
-}
-
-function renderEvents() {
-  const f = document.getElementById("calFilter").value;
-  const box = document.getElementById("eventsList");
-  const filtered = (DATA.calendar || []).filter(e => {
-    if (f === "High") return e.impact === "High";
-    if (f === "USD") return e.country === "USD";
-    return true;
-  });
-  box.innerHTML = filtered.map(ev => {
-    const badge = ev.impact === "High" ? "pill-high" : "pill-med";
-    return `<div class="p-2.5 rounded-lg bg-slate-900/90 border border-slate-800 flex justify-between items-center gap-2">
-      <div>
-        <div class="flex items-center gap-2">
-          <span class="text-[11px] font-bold text-cyan-400">${ev.date}</span>
-          <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-800 text-white">${ev.country}</span>
-          <span class="text-[10px] font-bold px-1.5 py-0.5 rounded ${badge}">${ev.impact}</span>
-        </div>
-        <div class="text-xs font-semibold text-slate-200 mt-1">${ev.title}</div>
-      </div>
-      <div class="text-right text-[11px] whitespace-nowrap">
-        <div class="text-blue-400 font-bold">Est: ${ev.forecast}</div>
-        <div class="text-slate-500">Prev: ${ev.previous}</div>
-      </div>
-    </div>`;
-  }).join("");
-}
-
 init();
 </script>
 </body>
