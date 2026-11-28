@@ -708,6 +708,7 @@ for i, s in enumerate(alls, 1):
         dd1 = candles(api, tk, "ONE_DAY", 1500)
         if dd1 is not None:
             if s in n500:
+                datr_val = get_datr_val(dd1)
                 frames["Daily"] = dd1.reset_index()
                 frames["Weekly"] = resamp(dd1, "W-FRI")
                 frames["Monthly"] = resamp(dd1, "ME")
@@ -718,7 +719,8 @@ for i, s in enumerate(alls, 1):
                     if tf_name in frames:
                         parent_tf = HTF_MAP[tf_name]
                         val = ema_vals.get(parent_tf)
-                        scan(frames[tf_name], s, tf_name, parent_tf, val)
+                        scan(frames[tf_name], s, tf_name, parent_tf, val, datr_val)
+
 
             if s in scr:
                 brk(dd1, s)
