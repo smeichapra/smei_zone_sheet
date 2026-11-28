@@ -203,6 +203,18 @@ def get_ema20_val(df):
         return None
     return round(float(df["close"].ewm(span=20, adjust=False).mean().iloc[-1]), 2)
 
+def get_datr_val(df_1d):
+    if df_1d is None or len(df_1d) < 15:
+        return 0.0
+    h = df_1d["high"].to_numpy()
+    l = df_1d["low"].to_numpy()
+    c = df_1d["close"].to_numpy()
+    pc = np.concatenate(([df_1d["open"].iloc[0]], c[:-1]))
+    tr = np.maximum(h - l, np.maximum(np.abs(h - pc), np.abs(l - pc)))
+    datr = pd.Series(tr).ewm(alpha=1/14, adjust=False).mean().iloc[-1]
+    return round(float(datr), 2)
+
+
 HTF_MAP = {
     "3m": "15m",
     "5m": "15m",
@@ -232,7 +244,20 @@ def wick_ok(o, h, l, c, i):
         return (c[i] - l[i]) > eps
     return (h[i] - c[i]) > eps and (c[i] - l[i]) > eps
 
-def scan(df, sym, tf, htf_tf="N/A", htf_ema_val=None):
+def get_datr_val(df_1d):
+    if df_1d is None or len(df_1d) < 15:
+        return 0.0
+    h = df_1d["high"].to_numpy()
+    l = df_1d["low"].to_numpy()
+    c = df_1d["close"].to_numpy()
+    first_open = float(df_1d["open"].to_numpy()[0])
+    pc = np.concatenate(([first_open], c[:-1]))
+    tr = np.maximum(h - l, np.maximum(np.abs(h - pc), np.abs(l - pc)))
+    datr = pd.Series(tr).ewm(alpha=1/14, adjust=False).mean().to_numpy()[-1]
+    return round(float(datr), 2)
+
+def scan(df, sym, tf, htf_tf="N/A", htf_ema_val=None, datr=0.0):
+
     if df is None or len(df) < 20:
         return
     
@@ -393,7 +418,9 @@ def scan(df, sym, tf, htf_tf="N/A", htf_ema_val=None):
         
         if direction == "BULL":
             entry_price = round(float(np.max(np.maximum(o[base_start : base_end + 1], c[base_start : base_end + 1]))), 2)
-            sl_price = round(float(np.min(l[sl_from : last_legout_idx + 1])), 2)
+            sl_buffer = round(0.02 * datr, 2)
+            sl_price = round(float(np.min(l[sl_from : last_legout_idx + 1])) - sl_buffer, 2)
+
             risk = entry_price - sl_price
             if risk <= 0:
                 idx += 1
@@ -406,7 +433,8 @@ def scan(df, sym, tf, htf_tf="N/A", htf_ema_val=None):
                 
         elif direction == "BEAR":
             entry_price = round(float(np.min(np.minimum(o[base_start : base_end + 1], c[base_start : base_end + 1]))), 2)
-            sl_price = round(float(np.max(h[sl_from : last_legout_idx + 1])), 2)
+            sl_price = round(float(np.max(h[sl_from : last_legout_idx + 1])) + sl_buffer, 2)
+
             risk = sl_price - entry_price
             if risk <= 0:
                 idx += 1
