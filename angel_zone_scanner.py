@@ -14,6 +14,26 @@ SURL = (os.environ.get("SCREENER_URL") or "").strip()
 BATCH_ITEMS = list()
 DEL_MAP = {}
 CORP_MAP = {}
+SECTOR_MAP = {}
+
+def get_n500():
+    global SECTOR_MAP
+    u1 = "https://" + ".".join(["www", "niftyindices", "com"]) + "/IndexConstituent/ind_nifty500list.csv"
+    u2 = "https://" + ".".join(["archives", "nseindia", "com"]) + "/content/indices/ind_nifty500list.csv"
+    for u in [u1, u2]:
+        try:
+            r = requests.get(u, headers={"User-Agent": "Mozilla/5.0"}, timeout=15)
+            if "Symbol" in r.text:
+                df_n = pd.read_csv(io.StringIO(r.text))
+                df_n["Symbol"] = df_n["Symbol"].str.strip()
+                if "Industry" in df_n.columns:
+                    SECTOR_MAP = dict(zip(df_n["Symbol"], df_n["Industry"].fillna("Other").str.strip()))
+                syms = set(df_n["Symbol"].tolist())
+                print(f"Nifty 500 loaded: {len(syms)} (Sectors: {len(SECTOR_MAP)})", flush=True)
+                return syms
+        except Exception:
+            pass
+    return set()
 
 def flush_batch():
     global BATCH_ITEMS
@@ -61,19 +81,27 @@ def get_tokens():
             print(f"Token URL warning: {e}", flush=True)
     raise Exception("Could not load Angel tokens")
 
+SECTOR_MAP = {}
+
 def get_n500():
+    global SECTOR_MAP
     u1 = "https://" + ".".join(["www", "niftyindices", "com"]) + "/IndexConstituent/ind_nifty500list.csv"
     u2 = "https://" + ".".join(["archives", "nseindia", "com"]) + "/content/indices/ind_nifty500list.csv"
     for u in [u1, u2]:
         try:
             r = requests.get(u, headers={"User-Agent": "Mozilla/5.0"}, timeout=15)
             if "Symbol" in r.text:
-                syms = set(pd.read_csv(io.StringIO(r.text))["Symbol"].str.strip().tolist())
-                print(f"Nifty 500 loaded: {len(syms)}", flush=True)
+                df_n = pd.read_csv(io.StringIO(r.text))
+                df_n["Symbol"] = df_n["Symbol"].str.strip()
+                if "Industry" in df_n.columns:
+                    SECTOR_MAP = dict(zip(df_n["Symbol"], df_n["Industry"].fillna("Other").str.strip()))
+                syms = set(df_n["Symbol"].tolist())
+                print(f"Nifty 500 loaded: {len(syms)} (Sectors: {len(SECTOR_MAP)})", flush=True)
                 return syms
         except Exception:
             pass
     return set()
+
 
 def fetch_nse_institutional_data():
     global DEL_MAP, CORP_MAP
@@ -711,6 +739,21 @@ if fii_net != "N/A":
         print(f"FII/DII Card Updated: FII={fii_net} | DII={dii_net}", flush=True)
     except Exception as e:
         print(f"FII/DII post error: {e}", flush=True)
+
+if DEL_MAP:
+    try:
+        n500_del = {k: v for k, v in DEL_MAP.items() if k in n500}
+        requests.post(HOOK, json={
+            "secret_key": SKEY,
+            "action": "delivery_radar",
+            "del_map": DEL_MAP,
+            "n500_del": n500_del,
+            "sectors": SECTOR_MAP
+        }, timeout=25)
+        print(f"Global_Radar + High_Delivery_Radar updated ({len(n500_del)} Nifty 500 delivery stocks)", flush=True)
+    except Exception as e:
+        print(f"Delivery post error: {e}", flush=True)
+
 
 alls = n500.union(scr)
 print(f"Scanning {len(alls)} stocks...", flush=True)
