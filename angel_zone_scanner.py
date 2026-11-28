@@ -412,7 +412,7 @@ def scan(df, sym, tf, htf_tf="N/A", htf_ema_val=None, datr=0.0):
             idx += 1
             continue
             
-               zt, entry_price, sl_price, target_price = None, 0.0, 0.0, 0.0
+        zt, entry_price, sl_price, target_price = None, 0.0, 0.0, 0.0
         is_reversal = (direction == "BULL" and not is_legin_bull) or (direction == "BEAR" and is_legin_bull)
         sl_from = (idx - 1) if is_reversal else base_start
         sl_buffer = round(0.02 * datr, 2)
