@@ -412,29 +412,27 @@ def scan(df, sym, tf, htf_tf="N/A", htf_ema_val=None, datr=0.0):
             idx += 1
             continue
             
-        zt, entry_price, sl_price, target_price = None, 0.0, 0.0, 0.0
+               zt, entry_price, sl_price, target_price = None, 0.0, 0.0, 0.0
         is_reversal = (direction == "BULL" and not is_legin_bull) or (direction == "BEAR" and is_legin_bull)
         sl_from = (idx - 1) if is_reversal else base_start
-        
+        sl_buffer = round(0.02 * datr, 2)
+
         if direction == "BULL":
             entry_price = round(float(np.max(np.maximum(o[base_start : base_end + 1], c[base_start : base_end + 1]))), 2)
-            sl_buffer = round(0.02 * datr, 2)
             sl_price = round(float(np.min(l[sl_from : last_legout_idx + 1])) - sl_buffer, 2)
-
             risk = entry_price - sl_price
             if risk <= 0:
                 idx += 1
                 continue
             target_price = round(entry_price + (3.0 * risk), 2)
-            
+
             legout_peak = np.max(h[legout_start : last_legout_idx + 1])
             if legout_peak >= target_price and np.min(l[last_legout_idx + 1:]) > entry_price:
                 zt = "RBR" if is_legin_bull else "DBR"
-                
+
         elif direction == "BEAR":
             entry_price = round(float(np.min(np.minimum(o[base_start : base_end + 1], c[base_start : base_end + 1]))), 2)
             sl_price = round(float(np.max(h[sl_from : last_legout_idx + 1])) + sl_buffer, 2)
-
             risk = sl_price - entry_price
             if risk <= 0:
                 idx += 1
