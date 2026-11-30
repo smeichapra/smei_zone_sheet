@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-11-27 13:47 UTC",
+  "updated_at": "2026-11-30 03:33 UTC",
   "econ_cards": [
     {
       "id": "cpi",
@@ -113,8 +113,8 @@
       "ticker": "%5ETNX",
       "unit": "%",
       "desc": "Global cost of money. Falling yields boost IT & FII inflows into India.",
-      "val": 4.9,
-      "chg": 1.03,
+      "val": 4.94,
+      "chg": 1.86,
       "dates": [
         "09 Nov",
         "10 Nov",
@@ -145,7 +145,7 @@
         4.92,
         4.9,
         4.85,
-        4.9
+        4.94
       ]
     },
     {
@@ -154,10 +154,9 @@
       "ticker": "DX-Y.NYB",
       "unit": "",
       "desc": "Dollar strength vs major currencies. Weak DXY supports Nifty & Rupee.",
-      "val": 103.98,
-      "chg": 0.3,
+      "val": 104.19,
+      "chg": 0.17,
       "dates": [
-        "09 Nov",
         "10 Nov",
         "11 Nov",
         "12 Nov",
@@ -170,10 +169,10 @@
         "23 Nov",
         "24 Nov",
         "25 Nov",
-        "27 Nov"
+        "27 Nov",
+        "30 Nov"
       ],
       "history": [
-        101.65,
         102.23,
         102.91,
         103.17,
@@ -186,7 +185,8 @@
         104.32,
         103.81,
         103.67,
-        103.98
+        104.01,
+        104.19
       ]
     },
     {
@@ -195,10 +195,9 @@
       "ticker": "INR%3DX",
       "unit": "\u20b9",
       "desc": "Rupee value. Rising USD/INR helps IT/Pharma exporters, hurts importers.",
-      "val": 92.87,
-      "chg": 0.68,
+      "val": 92.91,
+      "chg": 0.5,
       "dates": [
-        "10 Nov",
         "11 Nov",
         "12 Nov",
         "13 Nov",
@@ -211,10 +210,10 @@
         "24 Nov",
         "25 Nov",
         "26 Nov",
-        "27 Nov"
+        "27 Nov",
+        "30 Nov"
       ],
       "history": [
-        93.95,
         93.93,
         93.7,
         94.03,
@@ -227,7 +226,8 @@
         92.92,
         92.81,
         92.24,
-        92.87
+        92.45,
+        92.91
       ]
     },
     {
@@ -236,10 +236,9 @@
       "ticker": "BZ%3DF",
       "unit": "$",
       "desc": "Inflation driver for India. Below $78 is bullish for Paints, Aviation & OMCs.",
-      "val": 91.59,
-      "chg": -3.19,
+      "val": 91.54,
+      "chg": -4.09,
       "dates": [
-        "09 Nov",
         "10 Nov",
         "11 Nov",
         "12 Nov",
@@ -252,10 +251,10 @@
         "23 Nov",
         "24 Nov",
         "25 Nov",
-        "27 Nov"
+        "27 Nov",
+        "30 Nov"
       ],
       "history": [
-        92.57,
         91.49,
         92.76,
         95.82,
@@ -268,7 +267,8 @@
         89.37,
         91.4,
         94.61,
-        91.59
+        95.44,
+        91.54
       ]
     },
     {
@@ -277,10 +277,9 @@
       "ticker": "GC%3DF",
       "unit": "$",
       "desc": "Safe-haven asset. Rises during rate-cut cycles or geopolitical fear.",
-      "val": 3671.0,
-      "chg": 3.82,
+      "val": 3701.8,
+      "chg": 1.71,
       "dates": [
-        "09 Nov",
         "10 Nov",
         "11 Nov",
         "12 Nov",
@@ -293,10 +292,10 @@
         "23 Nov",
         "24 Nov",
         "25 Nov",
-        "27 Nov"
+        "27 Nov",
+        "30 Nov"
       ],
       "history": [
-        4114.5,
         4030.2,
         4000.5,
         3885.3,
@@ -309,7 +308,8 @@
         3651.4,
         3561.9,
         3535.8,
-        3671.0
+        3639.6,
+        3701.8
       ]
     },
     {
@@ -400,10 +400,9 @@
       "ticker": "%5EIXIC",
       "unit": "",
       "desc": "US Tech benchmark. Strongest direct correlation with Indian IT stocks.",
-      "val": 23585.8,
-      "chg": -0.62,
+      "val": 24129.5,
+      "chg": 2.31,
       "dates": [
-        "06 Nov",
         "09 Nov",
         "10 Nov",
         "11 Nov",
@@ -416,10 +415,10 @@
         "20 Nov",
         "23 Nov",
         "24 Nov",
-        "25 Nov"
+        "25 Nov",
+        "27 Nov"
       ],
       "history": [
-        24579.43,
         25253.14,
         25065.87,
         25466.19,
@@ -432,122 +431,139 @@
         22617.73,
         24089.56,
         23733.54,
-        23585.8
+        23585.8,
+        24129.5
       ]
     }
   ],
   "calendar": [
     {
-      "date": "2026-11-23",
-      "country": "EUR",
-      "impact": "Medium",
-      "title": "French Flash Manufacturing PMI",
-      "forecast": "49.8",
-      "previous": "49.3"
-    },
-    {
-      "date": "2026-11-23",
-      "country": "EUR",
-      "impact": "Medium",
-      "title": "French Flash Services PMI",
-      "forecast": "47.4",
-      "previous": "48.4"
-    },
-    {
-      "date": "2026-11-23",
-      "country": "EUR",
-      "impact": "Medium",
-      "title": "German Flash Manufacturing PMI",
-      "forecast": "54.1",
-      "previous": "54.2"
-    },
-    {
-      "date": "2026-11-23",
-      "country": "EUR",
-      "impact": "Medium",
-      "title": "German Flash Services PMI",
-      "forecast": "52.4",
-      "previous": "51.7"
-    },
-    {
-      "date": "2026-11-23",
-      "country": "GBP",
-      "impact": "Medium",
-      "title": "Flash Manufacturing PMI",
-      "forecast": "53.0",
-      "previous": "52.8"
-    },
-    {
-      "date": "2026-11-23",
-      "country": "GBP",
-      "impact": "Medium",
-      "title": "Flash Services PMI",
-      "forecast": "53.0",
-      "previous": "53.1"
-    },
-    {
-      "date": "2026-11-23",
-      "country": "USD",
-      "impact": "Medium",
-      "title": "Flash Manufacturing PMI",
-      "forecast": "54.5",
-      "previous": "56.0"
-    },
-    {
-      "date": "2026-11-23",
-      "country": "USD",
-      "impact": "Medium",
-      "title": "Flash Services PMI",
-      "forecast": "55.6",
-      "previous": "57.9"
-    },
-    {
-      "date": "2026-11-24",
-      "country": "USD",
-      "impact": "Medium",
-      "title": "CB Consumer Confidence",
-      "forecast": "92.4",
-      "previous": "91.7"
-    },
-    {
-      "date": "2026-11-25",
-      "country": "USD",
+      "date": "2026-11-29",
+      "country": "JPY",
       "impact": "High",
-      "title": "Core PCE Price Index m/m",
-      "forecast": "0.3%",
-      "previous": "0.3%"
-    },
-    {
-      "date": "2026-11-25",
-      "country": "USD",
-      "impact": "High",
-      "title": "Prelim GDP q/q",
-      "forecast": "3.5%",
-      "previous": "3.4%"
-    },
-    {
-      "date": "2026-11-25",
-      "country": "USD",
-      "impact": "Medium",
-      "title": "Prelim GDP Price Index q/q",
-      "forecast": "2.3%",
-      "previous": "2.3%"
-    },
-    {
-      "date": "2026-11-25",
-      "country": "GBP",
-      "impact": "Medium",
-      "title": "Monetary Policy Report Hearings",
+      "title": "BOJ Gov Ueda Speaks",
       "forecast": "-",
       "previous": "-"
     },
     {
-      "date": "2026-11-26",
-      "country": "JPY",
+      "date": "2026-11-30",
+      "country": "EUR",
       "impact": "Medium",
-      "title": "Tokyo Core CPI y/y",
-      "forecast": "3.0%",
-      "previous": "2.6%"
+      "title": "German Prelim CPI m/m",
+      "forecast": "-0.3%",
+      "previous": "-0.2%"
+    },
+    {
+      "date": "2026-11-30",
+      "country": "EUR",
+      "impact": "Medium",
+      "title": "ECB President Lagarde Speaks",
+      "forecast": "-",
+      "previous": "-"
+    },
+    {
+      "date": "2026-11-30",
+      "country": "EUR",
+      "impact": "Medium",
+      "title": "ECB President Lagarde Speaks",
+      "forecast": "-",
+      "previous": "-"
+    },
+    {
+      "date": "2026-12-01",
+      "country": "EUR",
+      "impact": "Medium",
+      "title": "Core CPI Flash Estimate y/y",
+      "forecast": "2.6%",
+      "previous": "2.5%"
+    },
+    {
+      "date": "2026-12-01",
+      "country": "EUR",
+      "impact": "Medium",
+      "title": "CPI Flash Estimate y/y",
+      "forecast": "3.8%",
+      "previous": "4.0%"
+    },
+    {
+      "date": "2026-12-01",
+      "country": "USD",
+      "impact": "Medium",
+      "title": "ISM Manufacturing PMI",
+      "forecast": "55.2",
+      "previous": "55.5"
+    },
+    {
+      "date": "2026-12-01",
+      "country": "USD",
+      "impact": "Medium",
+      "title": "JOLTS Job Openings",
+      "forecast": "7.49M",
+      "previous": "7.52M"
+    },
+    {
+      "date": "2026-12-02",
+      "country": "EUR",
+      "impact": "Medium",
+      "title": "ECB President Lagarde Speaks",
+      "forecast": "-",
+      "previous": "-"
+    },
+    {
+      "date": "2026-12-03",
+      "country": "EUR",
+      "impact": "Medium",
+      "title": "ECB President Lagarde Speaks",
+      "forecast": "-",
+      "previous": "-"
+    },
+    {
+      "date": "2026-12-03",
+      "country": "USD",
+      "impact": "Medium",
+      "title": "ISM Services PMI",
+      "forecast": "54.6",
+      "previous": "54.5"
+    },
+    {
+      "date": "2026-12-04",
+      "country": "USD",
+      "impact": "High",
+      "title": "Average Hourly Earnings m/m",
+      "forecast": "0.3%",
+      "previous": "0.4%"
+    },
+    {
+      "date": "2026-12-04",
+      "country": "USD",
+      "impact": "High",
+      "title": "Non-Farm Employment Change",
+      "forecast": "92K",
+      "previous": "165K"
+    },
+    {
+      "date": "2026-12-04",
+      "country": "USD",
+      "impact": "High",
+      "title": "Unemployment Rate",
+      "forecast": "4.1%",
+      "previous": "4.1%"
+    },
+    {
+      "date": "2026-12-04",
+      "country": "USD",
+      "impact": "Medium",
+      "title": "Prelim UoM Consumer Sentiment",
+      "forecast": "53.1",
+      "previous": "51.0"
+    },
+    {
+      "date": "2026-12-04",
+      "country": "USD",
+      "impact": "Medium",
+      "title": "Prelim UoM Inflation Expectations",
+      "forecast": "-",
+      "previous": "4.3%"
     }
   ]
 }
