@@ -284,7 +284,7 @@ def get_datr_val(df_1d):
     datr = pd.Series(tr).ewm(alpha=1/14, adjust=False).mean().to_numpy()[-1]
     return round(float(datr), 2)
 
-def scan(df, sym, tf, htf_tf="N/A", htf_ema_val=None, datr=0.0):
+def scan(df, sym, tf, htf_tf="N/A", htf_ema_val=None, datr=0.0, tok=""):
 
     if df is None or len(df) < 20:
         return
@@ -528,6 +528,7 @@ def scan(df, sym, tf, htf_tf="N/A", htf_ema_val=None, datr=0.0):
         queue_item({
             "zone_id": f"{sym}-{entry_price}-{tf}-{t_legin.strftime('%Y%m%d%H%M')}-{zt}",
             "stock": sym,
+            "token": str(tok),
             "legin_date": t_legin.strftime("%Y-%m-%d %H:%M"),
             "legout_date": t_legout.strftime("%Y-%m-%d %H:%M"),
             "date_style": date_style,
@@ -788,7 +789,7 @@ for i, s in enumerate(alls, 1):
                     if tf_name in frames:
                         parent_tf = HTF_MAP[tf_name]
                         val = ema_vals.get(parent_tf)
-                        scan(frames[tf_name], s, tf_name, parent_tf, val, datr_val)
+                        scan(frames[tf_name], s, tf_name, parent_tf, val, datr_val, tk)
 
 
             if s in scr:
