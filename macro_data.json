@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-08 03:30 UTC",
+  "updated_at": "2026-12-08 13:48 UTC",
   "econ_cards": [
     {
       "id": "cpi",
@@ -113,10 +113,9 @@
       "ticker": "%5ETNX",
       "unit": "%",
       "desc": "Global cost of money. Falling yields boost IT & FII inflows into India.",
-      "val": 5.0,
-      "chg": -0.4,
+      "val": 4.99,
+      "chg": -0.2,
       "dates": [
-        "17 Nov",
         "18 Nov",
         "19 Nov",
         "20 Nov",
@@ -129,10 +128,10 @@
         "02 Dec",
         "03 Dec",
         "04 Dec",
-        "07 Dec"
+        "07 Dec",
+        "08 Dec"
       ],
       "history": [
-        5.1,
         5.07,
         5.05,
         4.91,
@@ -145,7 +144,8 @@
         5.08,
         5.08,
         5.02,
-        5.0
+        5.0,
+        4.99
       ]
     },
     {
@@ -154,8 +154,8 @@
       "ticker": "DX-Y.NYB",
       "unit": "",
       "desc": "Dollar strength vs major currencies. Weak DXY supports Nifty & Rupee.",
-      "val": 104.71,
-      "chg": 0.07,
+      "val": 104.84,
+      "chg": 0.19,
       "dates": [
         "18 Nov",
         "19 Nov",
@@ -186,7 +186,7 @@
         105.04,
         104.9,
         104.64,
-        104.71
+        104.84
       ]
     },
     {
@@ -195,8 +195,8 @@
       "ticker": "INR%3DX",
       "unit": "\u20b9",
       "desc": "Rupee value. Rising USD/INR helps IT/Pharma exporters, hurts importers.",
-      "val": 92.71,
-      "chg": -0.28,
+      "val": 92.53,
+      "chg": -0.47,
       "dates": [
         "19 Nov",
         "20 Nov",
@@ -227,7 +227,7 @@
         92.99,
         92.25,
         92.97,
-        92.71
+        92.53
       ]
     },
     {
@@ -236,8 +236,8 @@
       "ticker": "BZ%3DF",
       "unit": "$",
       "desc": "Inflation driver for India. Below $78 is bullish for Paints, Aviation & OMCs.",
-      "val": 89.57,
-      "chg": -0.36,
+      "val": 90.9,
+      "chg": 1.12,
       "dates": [
         "18 Nov",
         "19 Nov",
@@ -268,7 +268,7 @@
         92.94,
         91.63,
         89.89,
-        89.57
+        90.9
       ]
     },
     {
@@ -277,8 +277,8 @@
       "ticker": "GC%3DF",
       "unit": "$",
       "desc": "Safe-haven asset. Rises during rate-cut cycles or geopolitical fear.",
-      "val": 3809.6,
-      "chg": 0.66,
+      "val": 3790.4,
+      "chg": 0.15,
       "dates": [
         "18 Nov",
         "19 Nov",
@@ -309,7 +309,7 @@
         3770.9,
         3783.3,
         3784.8,
-        3809.6
+        3790.4
       ]
     },
     {
@@ -318,10 +318,9 @@
       "ticker": "%5EINDIAVIX",
       "unit": "",
       "desc": "Market fear gauge. Above 15 favors option buyers & 1:3 zone breakouts.",
-      "val": 14.96,
-      "chg": -0.66,
+      "val": 14.43,
+      "chg": -3.54,
       "dates": [
-        "17 Nov",
         "18 Nov",
         "19 Nov",
         "20 Nov",
@@ -334,10 +333,10 @@
         "02 Dec",
         "03 Dec",
         "04 Dec",
-        "07 Dec"
+        "07 Dec",
+        "08 Dec"
       ],
       "history": [
-        15.52,
         15.57,
         16.11,
         17.32,
@@ -350,7 +349,8 @@
         16.1,
         15.31,
         15.06,
-        14.96
+        14.96,
+        14.43
       ]
     },
     {
@@ -359,10 +359,9 @@
       "ticker": "%5ENSEI",
       "unit": "",
       "desc": "Indian benchmark index reacting to global liquidity and domestic flows.",
-      "val": 25921.2,
-      "chg": 0.87,
+      "val": 25935.35,
+      "chg": 0.05,
       "dates": [
-        "17 Nov",
         "18 Nov",
         "19 Nov",
         "20 Nov",
@@ -375,10 +374,10 @@
         "02 Dec",
         "03 Dec",
         "04 Dec",
-        "07 Dec"
+        "07 Dec",
+        "08 Dec"
       ],
       "history": [
-        25387.4,
         25227.95,
         25514.3,
         25800.6,
@@ -391,7 +390,8 @@
         25670.0,
         25648.5,
         25698.9,
-        25921.2
+        25921.2,
+        25935.35
       ]
     },
     {
