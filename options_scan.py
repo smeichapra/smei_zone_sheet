@@ -137,120 +137,225 @@ def wick_ok(o, h, l, c, i):
     if c[i] < o[i]: return (c[i] - l[i]) > eps
     return (h[i] - c[i]) > eps and (c[i] - l[i]) > eps
 
-  var rowsToDelete = new Array();
+ OPT_BASE_MAX_RANGE_RATIO = 0.40
+def scan_option(df, opt_sym, tok, exch, tf, asset_cat, htf_trend):
+    if df is None or len(df) < 20:
+        return
 
-  for (var r = 0; r < data.length; r++) {
-    var row = data[r];
-    var tf = String(row[cTf]).trim();
-    var optSym = String(row[cSym]).trim();
-    var leginDt = fmtDT(row[cDate]);
-    var pattern = String(row[cPat]).trim();
-    var entry = Number(row[cEntry]);
-    var sl = Number(row[cSl]);
-    var tp = Number(row[cTp]);
+    o = df["open"].to_numpy()
+    h = df["high"].to_numpy()
+    l = df["low"].to_numpy()
+    c = df["close"].to_numpy()
+    v = df["volume"].to_numpy()
+    ts = df["timestamp"].to_numpy()
 
-    var info = tokenMap[optSym];
-    var tk = info ? ((typeof info === "object") ? info.token : String(info)) : null;
-    var exch = info && typeof info === "object" ? info.exch : (/^(CRUDEOIL|NATURALGAS|GOLD|SILVER|COPPER|ZINC)\d/.test(optSym) ? "MCX" : "NFO");
-    var cmp = (tk && livePrices[tk]) ? livePrices[tk] : Number(row[cCmp]);
+    n = len(df)
+    recent_start = max(15, n - 300)
 
-    if (tk && livePrices[tk]) {
-      sh.getRange(r + 2, 12).setValue(cmp);
-    }
+    flat_ratio = float(np.mean((h[recent_start:] == l[recent_start:]) | (v[recent_start:] <= 0)))
+    if flat_ratio > (0.35 if asset_cat == "STOCK" else 0.25):
+        return
 
-    if (!optSym || !entry || !cmp || isNaN(cmp) || cmp <= 0) continue;
+    prev_c = np.concatenate(([o[0]], c[:-1]))
+    rng = np.where((h - l) == 0, 0.0001, h - l)
+    true_rng = np.maximum(h - l, np.maximum(np.abs(h - prev_c), np.abs(l - prev_c)))
+    atr = pd.Series(true_rng).ewm(alpha=1/14, adjust=False).mean().to_numpy()
+    body_ratio = np.abs(c - o) / rng
 
-    var alertKey = optSym + "_" + tf + "_" + leginDt + "_" + entry.toFixed(2);
-    var isLong = tp > entry;
-    var crossedThroughSl = isLong ? (cmp <= sl) : (cmp >= sl);
-    var touchedEntry = isLong ? (cmp <= entry) : (cmp >= entry);
+    is_scalp_tf = tf in ("3m", "5m")
+    dep_base_mult = 5.0 if is_scalp_tf else 3.5
+    min_leg_vol = 2000 if asset_cat == "INDEX" else (500 if asset_cat == "STOCK" else 200)
 
-    if (!sentAlerts[alertKey]) {
-      if (crossedThroughSl || touchedEntry) {
-        sentAlerts[alertKey] = {
-          msgId: null,
-          entered: touchedEntry,
-          closedSent: true
-        };
-        updatedSent = true;
-        rowsToDelete.push(r + 2);
-        continue;
-      }
-    }
+    idx = recent_start
+    while idx < n - 2:
+        if body_ratio[idx - 1] < 0.55 or true_rng[idx - 1] <= atr[idx - 1]:
+            idx += 1
+            continue
 
-    if (!alertsEnabled) continue;
-    if (exch === "NFO" && (hhmm < 915 || hhmm > 1530)) continue;
+        legin_rng = rng[idx - 1]
+        legin_vol = v[idx - 1]
+        if legin_vol < min_leg_vol:
+            idx += 1
+            continue
 
-    if (sentAlerts[alertKey] && !sentAlerts[alertKey].closedSent) {
-      var state = sentAlerts[alertKey];
-      var msgId = state.msgId;
+        is_legin_bull = c[idx - 1] > o[idx - 1]
 
-      if (!state.entered) {
-        if (touchedEntry) {
-          state.entered = true;
-          updatedSent = true;
-        } else if (isLong ? (cmp >= tp) : (cmp <= tp)) {
-          state.closedSent = true;
-          updatedSent = true;
-          rowsToDelete.push(r + 2);
-          continue;
-        } else {
-          continue;
-        }
-      }
+        pidx = idx - 2
+        if (c[pidx] != o[pidx]) and ((c[pidx] > o[pidx]) != is_legin_bull) and body_cover_pct(o, c, pidx, idx - 1) > 0.50:
+            idx += 1
+            continue
 
-      var slHit = crossedThroughSl;
-      var tpHit = isLong ? (cmp >= tp) : (cmp <= tp);
+        base_count = 0
+        for b in range(idx, min(idx + 3, n - 2)):
+            if body_ratio[b] <= 0.50 and rng[b] <= OPT_BASE_MAX_RANGE_RATIO * legin_rng and true_rng[b] < atr[b]:
+                base_count += 1
+            else:
+                break
+        if base_count == 0:
+            idx += 1
+            continue
 
-      if (slHit) {
-        state.closedSent = true;
-        updatedSent = true;
-        rowsToDelete.push(r + 2);
-        continue;
-      }
+        base_start, base_end = idx, idx + base_count - 1
 
-      if (tpHit) {
-        var replyMsg = "🎯 *TP HIT*\n🕒 *Time:* `" + getCurrentIST() + " IST`";
-        if (msgId && sendTelegramMessage_(replyMsg, msgId)) {
-          state.closedSent = true;
-          updatedSent = true;
-          rowsToDelete.push(r + 2);
-        }
-        continue;
-      }
-      continue;
-    }
+        if base_count == 3:
+            nb = base_end + 1
+            if nb < n and body_ratio[nb] <= 0.50 and rng[nb] <= OPT_BASE_MAX_RANGE_RATIO * legin_rng and true_rng[nb] < atr[nb]:
+                idx += 1
+                continue
 
-    var optAlertBand = Math.max(0.005 * entry, 0.25);
-    var approachingFromOutside = isLong ? (cmp > entry) : (cmp < entry);
-    if (approachingFromOutside && Math.abs(cmp - entry) <= optAlertBand && !sentAlerts[alertKey]) {
-      var headerTitle = (exch === "MCX") ? "🛢️ *MCX Option Entry Alert*" : "⚡ *Option Entry Alert*";
-      var dateLine = leginDt ? ("\n\n📅 *Leg-In Date:* `" + leginDt + "`") : "";
-      var msg = headerTitle + "\n\n" +
-                "📈 *Option:* `" + optSym + "`\n\n" +
-                "📊 *Zone:* " + pattern + " (" + tf + ")" +
-                dateLine + "\n\n" +
-                "🔵 *Entry:* `" + entry.toFixed(2) + "`\n\n" +
-                "🛑 *SL:* `" + sl.toFixed(2) + "`\n\n" +
-                "🎯 *TP:* `" + tp.toFixed(2) + "`\n\n" +
-                TG_DISCLAIMER.trim();
+        base_high = np.max(h[base_start : base_end + 1])
+        base_low = np.min(l[base_start : base_end + 1])
+        max_single_base_rng = np.max(rng[base_start : base_end + 1])
+        max_base_vol = np.max(v[base_start : base_end + 1])
+        if max_base_vol >= legin_vol:
+            idx += 1
+            continue
 
-      var sentMsgId = sendTelegramMessage_(msg, null);
-      if (sentMsgId) {
-        sentAlerts[alertKey] = {
-          msgId: sentMsgId,
-          entered: false,
-          closedSent: false
-        };
-        updatedSent = true;
-      }
-    }
-  }
+        legout_start, legout_count, direction = base_end + 1, 0, None
+        for k in range(legout_start, min(legout_start + 3, n - 1)):
+            is_gap_up = l[k] > base_high and c[k] >= o[k]
+            is_gap_dn = h[k] < base_low and c[k] <= o[k]
+            is_strong = (body_ratio[k] >= 0.60) and (true_rng[k] > atr[k])
+            if not (is_strong or is_gap_up or is_gap_dn):
+                break
+            if (c[k] > o[k] and c[k] > base_high) or is_gap_up:
+                if direction in [None, "BULL"]:
+                    direction, legout_count = "BULL", legout_count + 1
+                else:
+                    break
+            elif (c[k] < o[k] and c[k] < base_low) or is_gap_dn:
+                if direction in [None, "BEAR"]:
+                    direction, legout_count = "BEAR", legout_count + 1
+                else:
+                    break
+            else:
+                break
 
-  for (var d = rowsToDelete.length - 1; d >= 0; d--) {
-    sh.deleteRow(rowsToDelete[d]);
-  }
+        if legout_count < 1:
+            idx += 1
+            continue
 
+        last_legout_idx = legout_start + legout_count - 1
+        if last_legout_idx >= n - 1:
+            break
+
+        if direction == "BULL" and not htf_trend.startswith("UP"):
+            idx += 1
+            continue
+        if direction == "BEAR" and not htf_trend.startswith("DOWN"):
+            idx += 1
+            continue
+
+        nidx = last_legout_idx + 1
+        next_opposite = (c[nidx] != o[nidx]) and ((c[nidx] > o[nidx]) != (c[last_legout_idx] > o[last_legout_idx]))
+        if next_opposite and body_cover_pct(o, c, nidx, last_legout_idx) > 0.80:
+            idx += 1
+            continue
+
+        if not wick_ok(o, h, l, c, idx - 1):
+            idx += 1
+            continue
+        if not all(wick_ok(o, h, l, c, b) for b in range(base_start, base_end + 1)):
+            idx += 1
+            continue
+        if not all(wick_ok(o, h, l, c, k) for k in range(legout_start, last_legout_idx + 1)):
+            idx += 1
+            continue
+
+        legin_body = abs(c[idx - 1] - o[idx - 1])
+        k0 = legout_start
+        move_k0 = (c[k0] - c[idx - 1]) if direction == "BULL" else (c[idx - 1] - c[k0])
+        if not (move_k0 >= 0.80 * legin_body or abs(c[k0] - o[k0]) > legin_body):
+            idx += 1
+            continue
+
+        legin_top = max(o[idx - 1], c[idx - 1])
+        legin_bot = min(o[idx - 1], c[idx - 1])
+        if direction == "BULL":
+            first_beyond = c[k0] > legin_top
+            second_beyond = any(c[k] > legin_top for k in range(legout_start + 1, last_legout_idx + 1))
+        else:
+            first_beyond = c[k0] < legin_bot
+            second_beyond = any(c[k] < legin_bot for k in range(legout_start + 1, last_legout_idx + 1))
+        if not first_beyond and not second_beyond:
+            idx += 1
+            continue
+
+        total_legout_move = (
+            (np.max(h[legout_start : last_legout_idx + 1]) - base_low)
+            if direction == "BULL"
+            else (base_high - np.min(l[legout_start : last_legout_idx + 1]))
+        )
+        if not (total_legout_move > legin_rng and total_legout_move >= dep_base_mult * max_single_base_rng):
+            idx += 1
+            continue
+
+        legout_vol = np.max(v[legout_start : last_legout_idx + 1])
+        if not (max_base_vol < legin_vol < legout_vol):
+            idx += 1
+            continue
+
+        is_reversal = (direction == "BULL" and not is_legin_bull) or (direction == "BEAR" and is_legin_bull)
+        sl_from = (idx - 1) if is_reversal else base_start
+        zt = None
+
+        if direction == "BULL":
+            entry_price = round(float(np.max(np.maximum(o[base_start : base_end + 1], c[base_start : base_end + 1]))), 2)
+            raw_sl = float(np.min(l[sl_from : last_legout_idx + 1]))
+            sl_buf = max(0.05, round(0.05 * atr[idx - 1], 2))
+            sl_price = round(max(0.05, raw_sl - sl_buf), 2)
+            risk = entry_price - sl_price
+            if risk <= 0:
+                idx += 1
+                continue
+            target_price = round(entry_price + (3.0 * risk), 2)
+            if np.max(h[legout_start : last_legout_idx + 1]) >= target_price and np.min(l[last_legout_idx + 1:]) > entry_price:
+                zt = "RBR" if is_legin_bull else "DBR"
+
+        elif direction == "BEAR":
+            entry_price = round(float(np.min(np.minimum(o[base_start : base_end + 1], c[base_start : base_end + 1]))), 2)
+            raw_sl = float(np.max(h[sl_from : last_legout_idx + 1]))
+            sl_buf = max(0.05, round(0.05 * atr[idx - 1], 2))
+            sl_price = round(raw_sl + sl_buf, 2)
+            risk = sl_price - entry_price
+            if risk <= 0:
+                idx += 1
+                continue
+            target_price = round(entry_price - (3.0 * risk), 2)
+            if target_price > 0 and np.min(l[legout_start : last_legout_idx + 1]) <= target_price and np.max(h[last_legout_idx + 1:]) < entry_price:
+                zt = "RBD" if is_legin_bull else "DBD"
+
+        if not zt:
+            idx += 1
+            continue
+
+        curr_price = round(float(c[-1]), 2)
+        dist_pct = abs(curr_price - entry_price) / curr_price if curr_price > 0 else 1.0
+        if dist_pct > 0.12:
+            idx += 1
+            continue
+
+        t_legin = pd.Timestamp(ts[idx - 1])
+        is_gap = bool(o[legout_start] > h[base_end]) if direction == "BULL" else bool(o[legout_start] < l[base_end])
+        zlabel = zt + (" ⚡Gap" if is_gap else "")
+
+        print(f"OPT ZONE [{exch}|{tf}] {opt_sym} -> {zlabel} | Entry:{entry_price} | LTP:{curr_price}", flush=True)
+        queue_item({
+            "time_frame": tf,
+            "option_name": opt_sym,
+            "token": str(tok),
+            "exch": exch,
+            "category": asset_cat,
+            "is_index": (asset_cat == "INDEX"),
+            "legin_date": t_legin.strftime("%Y-%m-%d %H:%M"),
+            "pattern_name": zlabel,
+            "htf_20ema": htf_trend,
+            "entry_price": entry_price,
+            "sl_price": sl_price,
+            "target_price": target_price,
+            "current_price": curr_price
+        })
+        idx = last_legout_idx + 1
 
 def main():
     api = login()
