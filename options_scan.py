@@ -357,6 +357,259 @@ def scan_option(df, opt_sym, tok, exch, tf, asset_cat, htf_trend):
         })
         idx = last_legout_idx + 1
 
+NIFTY_FUT_RR = 2.0
+PDHL_CONFLUENCE_PCT = 0.0035
+
+
+def get_nifty_fut_token(scrip_df):
+    futs = scrip_df[
+        (scrip_df["exch_seg"] == "NFO")
+        & (scrip_df["instrumenttype"] == "FUTIDX")
+        & (scrip_df["name"] == "NIFTY")
+    ].copy()
+    if futs.empty:
+        return None, None
+    futs["exp_dt"] = pd.to_datetime(futs["expiry"], format="%d%b%Y", errors="coerce")
+    futs = futs.dropna(subset=["exp_dt"]).sort_values("exp_dt")
+    today = pd.Timestamp.now().normalize()
+    futs = futs[futs["exp_dt"] >= today]
+    if futs.empty:
+        return None, None
+    row = futs.iloc[0]
+    return str(row["symbol"]), str(row["token"])
+
+
+def prev_day_hl(d1):
+    ts = pd.to_datetime(d1["timestamp"])
+    days = ts.dt.normalize()
+    uniq = sorted(days.unique())
+    if len(uniq) < 2:
+        return None, None
+    prev_mask = days == uniq[-2]
+    return float(d1.loc[prev_mask, "high"].max()), float(d1.loc[prev_mask, "low"].min())
+
+
+def in_nifty_session(t_stamp):
+    hhmm = t_stamp.hour * 100 + t_stamp.minute
+    if hhmm < 925 or hhmm > 1500:
+        return False
+    if 1200 <= hhmm <= 1330:
+        return False
+    return True
+
+
+def scan_nifty_fut(df, fut_sym, tok, tf, htf_trend, pdh, pdl):
+    if df is None or len(df) < 20:
+        return
+
+    o = df["open"].to_numpy()
+    h = df["high"].to_numpy()
+    l = df["low"].to_numpy()
+    c = df["close"].to_numpy()
+    v = df["volume"].to_numpy()
+    ts = df["timestamp"].to_numpy()
+
+    n = len(df)
+    recent_start = max(15, n - 300)
+
+    prev_c = np.concatenate(([o[0]], c[:-1]))
+    rng = np.where((h - l) == 0, 0.0001, h - l)
+    true_rng = np.maximum(h - l, np.maximum(np.abs(h - prev_c), np.abs(l - prev_c)))
+    atr = pd.Series(true_rng).ewm(alpha=1 / 14, adjust=False).mean().to_numpy()
+    body_ratio = np.abs(c - o) / rng
+    dep_base_mult = 5.0 if tf == "5m" else 3.5
+
+    idx = recent_start
+    while idx < n - 2:
+        t_legin = pd.Timestamp(ts[idx - 1])
+        if not in_nifty_session(t_legin):
+            idx += 1
+            continue
+
+        if body_ratio[idx - 1] < 0.55 or true_rng[idx - 1] <= atr[idx - 1]:
+            idx += 1
+            continue
+
+        legin_rng = rng[idx - 1]
+        legin_vol = v[idx - 1]
+        is_legin_bull = c[idx - 1] > o[idx - 1]
+
+        pidx = idx - 2
+        if (c[pidx] != o[pidx]) and ((c[pidx] > o[pidx]) != is_legin_bull) and body_cover_pct(o, c, pidx, idx - 1) > 0.50:
+            idx += 1
+            continue
+
+        base_count = 0
+        for b in range(idx, min(idx + 3, n - 2)):
+            if body_ratio[b] <= 0.50 and rng[b] <= OPT_BASE_MAX_RANGE_RATIO * legin_rng and true_rng[b] < atr[b]:
+                base_count += 1
+            else:
+                break
+        if base_count == 0:
+            idx += 1
+            continue
+
+        base_start, base_end = idx, idx + base_count - 1
+        if base_count == 3:
+            nb = base_end + 1
+            if nb < n and body_ratio[nb] <= 0.50 and rng[nb] <= OPT_BASE_MAX_RANGE_RATIO * legin_rng and true_rng[nb] < atr[nb]:
+                idx += 1
+                continue
+
+        base_high = np.max(h[base_start : base_end + 1])
+        base_low = np.min(l[base_start : base_end + 1])
+        max_single_base_rng = np.max(rng[base_start : base_end + 1])
+        max_base_vol = np.max(v[base_start : base_end + 1])
+        if max_base_vol >= legin_vol:
+            idx += 1
+            continue
+
+        legout_start, legout_count, direction = base_end + 1, 0, None
+        for k in range(legout_start, min(legout_start + 3, n - 1)):
+            is_gap_up = l[k] > base_high and c[k] >= o[k]
+            is_gap_dn = h[k] < base_low and c[k] <= o[k]
+            is_strong = (body_ratio[k] >= 0.60) and (true_rng[k] > atr[k])
+            if not (is_strong or is_gap_up or is_gap_dn):
+                break
+            if (c[k] > o[k] and c[k] > base_high) or is_gap_up:
+                if direction in [None, "BULL"]:
+                    direction, legout_count = "BULL", legout_count + 1
+                else:
+                    break
+            elif (c[k] < o[k] and c[k] < base_low) or is_gap_dn:
+                if direction in [None, "BEAR"]:
+                    direction, legout_count = "BEAR", legout_count + 1
+                else:
+                    break
+            else:
+                break
+
+        if legout_count < 1:
+            idx += 1
+            continue
+
+        last_legout_idx = legout_start + legout_count - 1
+        if last_legout_idx >= n - 1:
+            break
+
+        if direction == "BULL" and not htf_trend.startswith("UP"):
+            idx += 1
+            continue
+        if direction == "BEAR" and not htf_trend.startswith("DOWN"):
+            idx += 1
+            continue
+
+        nidx = last_legout_idx + 1
+        next_opposite = (c[nidx] != o[nidx]) and ((c[nidx] > o[nidx]) != (c[last_legout_idx] > o[last_legout_idx]))
+        if next_opposite and body_cover_pct(o, c, nidx, last_legout_idx) > 0.80:
+            idx += 1
+            continue
+
+        if not wick_ok(o, h, l, c, idx - 1):
+            idx += 1
+            continue
+        if not all(wick_ok(o, h, l, c, b) for b in range(base_start, base_end + 1)):
+            idx += 1
+            continue
+        if not all(wick_ok(o, h, l, c, k) for k in range(legout_start, last_legout_idx + 1)):
+            idx += 1
+            continue
+
+        legin_body = abs(c[idx - 1] - o[idx - 1])
+        k0 = legout_start
+        move_k0 = (c[k0] - c[idx - 1]) if direction == "BULL" else (c[idx - 1] - c[k0])
+        if not (move_k0 >= 0.80 * legin_body or abs(c[k0] - o[k0]) > legin_body):
+            idx += 1
+            continue
+
+        legin_top = max(o[idx - 1], c[idx - 1])
+        legin_bot = min(o[idx - 1], c[idx - 1])
+        if direction == "BULL":
+            beyond = c[k0] > legin_top or any(c[k] > legin_top for k in range(legout_start + 1, last_legout_idx + 1))
+        else:
+            beyond = c[k0] < legin_bot or any(c[k] < legin_bot for k in range(legout_start + 1, last_legout_idx + 1))
+        if not beyond:
+            idx += 1
+            continue
+
+        total_legout_move = (
+            (np.max(h[legout_start : last_legout_idx + 1]) - base_low)
+            if direction == "BULL"
+            else (base_high - np.min(l[legout_start : last_legout_idx + 1]))
+        )
+        if not (total_legout_move > legin_rng and total_legout_move >= dep_base_mult * max_single_base_rng):
+            idx += 1
+            continue
+
+        legout_vol = np.max(v[legout_start : last_legout_idx + 1])
+        if not (max_base_vol < legin_vol < legout_vol):
+            idx += 1
+            continue
+
+        is_reversal = (direction == "BULL" and not is_legin_bull) or (direction == "BEAR" and is_legin_bull)
+        sl_from = (idx - 1) if is_reversal else base_start
+        zt = None
+
+        if direction == "BULL":
+            entry_price = round(float(np.max(np.maximum(o[base_start : base_end + 1], c[base_start : base_end + 1]))), 2)
+            sl_price = round(float(np.min(l[sl_from : last_legout_idx + 1])) - max(2.0, 0.05 * atr[idx - 1]), 2)
+            risk = entry_price - sl_price
+            if risk <= 0:
+                idx += 1
+                continue
+            target_price = round(entry_price + (NIFTY_FUT_RR * risk), 2)
+            if np.max(h[legout_start : last_legout_idx + 1]) >= target_price and np.min(l[last_legout_idx + 1:]) > entry_price:
+                zt = "RBR" if is_legin_bull else "DBR"
+        else:
+            entry_price = round(float(np.min(np.minimum(o[base_start : base_end + 1], c[base_start : base_end + 1]))), 2)
+            sl_price = round(float(np.max(h[sl_from : last_legout_idx + 1])) + max(2.0, 0.05 * atr[idx - 1]), 2)
+            risk = sl_price - entry_price
+            if risk <= 0:
+                idx += 1
+                continue
+            target_price = round(entry_price - (NIFTY_FUT_RR * risk), 2)
+            if np.min(l[legout_start : last_legout_idx + 1]) <= target_price and np.max(h[last_legout_idx + 1:]) < entry_price:
+                zt = "RBD" if is_legin_bull else "DBD"
+
+        if not zt:
+            idx += 1
+            continue
+
+        near_pdhl = any(
+            lvl is not None and abs(entry_price - lvl) / entry_price <= PDHL_CONFLUENCE_PCT
+            for lvl in (pdh, pdl)
+        )
+        if not near_pdhl:
+            idx += 1
+            continue
+
+        curr_price = round(float(c[-1]), 2)
+        if curr_price <= 0 or abs(curr_price - entry_price) / curr_price > 0.03:
+            idx += 1
+            continue
+
+        atm_strike = int(round(entry_price / 50.0) * 50)
+        opt_side = "CE" if direction == "BULL" else "PE"
+
+        print(f"NIFTY FUT [{tf}] {fut_sym} -> {zt} {atm_strike}{opt_side} | Entry:{entry_price} | LTP:{curr_price}", flush=True)
+        queue_item({
+            "time_frame": tf,
+            "option_name": f"{fut_sym} [{atm_strike}{opt_side}]",
+            "token": str(tok),
+            "exch": "NFO",
+            "category": "INDEX",
+            "is_index": True,
+            "legin_date": t_legin.strftime("%Y-%m-%d %H:%M"),
+            "pattern_name": f"{zt} PDHL",
+            "htf_20ema": htf_trend,
+            "entry_price": entry_price,
+            "sl_price": sl_price,
+            "target_price": target_price,
+            "current_price": curr_price,
+        })
+        idx = last_legout_idx + 1
+
+
 def main():
     api = login()
     df_all = load_instruments()
@@ -467,6 +720,18 @@ def main():
         if i % 25 == 0:
             print(f"Scanned {i}/{len(targets)} options...", flush=True)
 
+    fut_sym, fut_tok = get_nifty_fut_token(scrip_df)
+    print(f"NIFTY FUT TARGET: {fut_sym} ({fut_tok})", flush=True)
+    if fut_sym and fut_tok:
+        d1_fut = candles(api, "NFO", fut_tok, "ONE_MINUTE", 12)
+        if d1_fut is not None and len(d1_fut) >= 30:
+            pdh, pdl = prev_day_hl(d1_fut)
+            df_1h_fut = resamp(d1_fut, "1h", "9h15min")
+            htf_fut = calc_htf_trend(df_1h_fut)
+            print(f"NIFTY FUT PDH:{pdh} PDL:{pdl} HTF:{htf_fut}", flush=True)
+            for rule, tf_label in [("5min", "5m"), ("15min", "15m")]:
+                df_fut_tf = resamp(d1_fut, rule, "9h15min")
+                scan_nifty_fut(df_fut_tf, fut_sym, fut_tok, tf_label, htf_fut, pdh, pdl)
 
     flush_batch()
     print("OPTIONS + MCX SCAN COMPLETED!", flush=True)
