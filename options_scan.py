@@ -19,6 +19,8 @@ MCX_COMMODITIES = ["CRUDEOIL", "NATURALGAS", "GOLD", "SILVER", "COPPER", "ZINC"]
 
 BATCH_ITEMS = list()
 SEEN_KEYS = set()
+TOTAL_QUEUED = 0
+
 
 def flush_batch():
     global BATCH_ITEMS
@@ -31,14 +33,18 @@ def flush_batch():
         print(f"Sheet Send Error: {e}", flush=True)
     BATCH_ITEMS = list()
 
+
 def queue_item(item):
+    global TOTAL_QUEUED
     key = "|".join(str(item.get(k, "")) for k in ("time_frame", "option_name", "legin_date", "entry_price"))
     if key in SEEN_KEYS:
         return
     SEEN_KEYS.add(key)
     BATCH_ITEMS.append(item)
+    TOTAL_QUEUED += 1
     if len(BATCH_ITEMS) >= 25:
         flush_batch()
+
 
 def login():
     obj = SmartConnect(api_key=API_KEY)
@@ -47,6 +53,7 @@ def login():
         print("LOGIN OK!", flush=True)
         return obj
     raise Exception(f"Login Fail: {d}")
+
 
 def get_n100():
     u1 = "https://" + ".".join(["www", "niftyindices", "com"]) + "/IndexConstituent/ind_nifty100list.csv"
@@ -61,6 +68,7 @@ def get_n100():
         except Exception:
             pass
     return set()
+
 
 def load_instruments():
     h1 = ".".join(["margincalculator", "angelbroking", "com"])
@@ -77,10 +85,11 @@ def load_instruments():
             print(f"ScripMaster warning: {e}", flush=True)
     raise Exception("Could not load Angel ScripMaster")
 
+
 def get_bulk_ltps(api, exch, token_list):
     ltps = dict()
     for i in range(0, len(token_list), 40):
-        chunk = token_list[i:i+40]
+        chunk = token_list[i:i + 40]
         try:
             res = api.getMarketData("LTP", {exch: chunk})
             if res and res.get("status") and res.get("data"):
@@ -91,13 +100,14 @@ def get_bulk_ltps(api, exch, token_list):
         time.sleep(0.3)
     return ltps
 
+
 def candles(api, exch, tok, iv, days):
     params = {
         "exchange": exch,
         "symboltoken": str(tok),
         "interval": iv,
         "fromdate": (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d 09:00"),
-        "todate": datetime.now().strftime("%Y-%m-%d %H:%M")
+        "todate": datetime.now().strftime("%Y-%m-%d %H:%M"),
     }
     for _ in range(3):
         try:
@@ -114,16 +124,19 @@ def candles(api, exch, tok, iv, days):
             time.sleep(2)
     return None
 
+
 def resamp(df, rule, off=None):
     agg = {"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"}
     return (df.resample(rule, origin="start_day", offset=off).agg(agg) if off else df.resample(rule).agg(agg)).dropna().reset_index()
 
-def calc_htf_trend(df_15m):
-    if df_15m is None or len(df_15m) < 20:
+
+def calc_htf_trend(df_tf):
+    if df_tf is None or len(df_tf) < 20:
         return "NEUTRAL (15m)"
-    ema20 = df_15m["close"].ewm(span=20, adjust=False).mean().iloc[-1]
-    last_c = df_15m["close"].iloc[-1]
+    ema20 = df_tf["close"].ewm(span=20, adjust=False).mean().iloc[-1]
+    last_c = df_tf["close"].iloc[-1]
     return "UP (15m)" if last_c > ema20 else "DOWN (15m)"
+
 
 def body_cover_pct(o, c, cover_i, target_i):
     t_lo, t_hi = min(o[target_i], c[target_i]), max(o[target_i], c[target_i])
@@ -131,13 +144,17 @@ def body_cover_pct(o, c, cover_i, target_i):
     size = t_hi - t_lo
     return 0.0 if size <= 0 else max(0.0, min(t_hi, c_hi) - max(t_lo, c_lo)) / size
 
+
 def wick_ok(o, h, l, c, i):
     eps = 1e-9
-    if c[i] > o[i]: return (h[i] - c[i]) > eps
-    if c[i] < o[i]: return (c[i] - l[i]) > eps
+    if c[i] > o[i]:
+        return (h[i] - c[i]) > eps
+    if c[i] < o[i]:
+        return (c[i] - l[i]) > eps
     return (h[i] - c[i]) > eps and (c[i] - l[i]) > eps
-
 OPT_BASE_MAX_RANGE_RATIO = 0.40
+
+
 def scan_option(df, opt_sym, tok, exch, tf, asset_cat, htf_trend):
     if df is None or len(df) < 20:
         return
@@ -153,18 +170,18 @@ def scan_option(df, opt_sym, tok, exch, tf, asset_cat, htf_trend):
     recent_start = max(15, n - 300)
 
     flat_ratio = float(np.mean((h[recent_start:] == l[recent_start:]) | (v[recent_start:] <= 0)))
-    if flat_ratio > (0.35 if asset_cat == "STOCK" else 0.25):
+    if flat_ratio > (0.55 if asset_cat == "STOCK" else 0.35):
         return
 
     prev_c = np.concatenate(([o[0]], c[:-1]))
     rng = np.where((h - l) == 0, 0.0001, h - l)
     true_rng = np.maximum(h - l, np.maximum(np.abs(h - prev_c), np.abs(l - prev_c)))
-    atr = pd.Series(true_rng).ewm(alpha=1/14, adjust=False).mean().to_numpy()
+    atr = pd.Series(true_rng).ewm(alpha=1 / 14, adjust=False).mean().to_numpy()
     body_ratio = np.abs(c - o) / rng
 
     is_scalp_tf = tf in ("3m", "5m")
-    dep_base_mult = 5.0 if is_scalp_tf else 3.5
-    min_leg_vol = 2000 if asset_cat == "INDEX" else (500 if asset_cat == "STOCK" else 200)
+    dep_base_mult = 5.0 if is_scalp_tf else 3.0
+    min_leg_vol = 500 if asset_cat == "INDEX" else (150 if asset_cat == "STOCK" else 50)
 
     idx = recent_start
     while idx < n - 2:
@@ -291,7 +308,7 @@ def scan_option(df, opt_sym, tok, exch, tf, asset_cat, htf_trend):
             continue
 
         legout_vol = np.max(v[legout_start : last_legout_idx + 1])
-        if not (max_base_vol < legin_vol < legout_vol):
+        if legout_vol <= max_base_vol:
             idx += 1
             continue
 
@@ -331,7 +348,7 @@ def scan_option(df, opt_sym, tok, exch, tf, asset_cat, htf_trend):
 
         curr_price = round(float(c[-1]), 2)
         dist_pct = abs(curr_price - entry_price) / curr_price if curr_price > 0 else 1.0
-        if dist_pct > 0.12:
+        if dist_pct > 0.35:
             idx += 1
             continue
 
@@ -353,19 +370,20 @@ def scan_option(df, opt_sym, tok, exch, tf, asset_cat, htf_trend):
             "entry_price": entry_price,
             "sl_price": sl_price,
             "target_price": target_price,
-            "current_price": curr_price
+            "current_price": curr_price,
         })
         idx = last_legout_idx + 1
+
 
 NIFTY_FUT_RR = 2.0
 PDHL_CONFLUENCE_PCT = 0.0035
 
 
-def get_nifty_fut_token(scrip_df):
-    futs = scrip_df[
-        (scrip_df["exch_seg"] == "NFO")
-        & (scrip_df["instrumenttype"] == "FUTIDX")
-        & (scrip_df["name"] == "NIFTY")
+def get_nifty_fut_token(df_all):
+    futs = df_all[
+        (df_all["exch_seg"] == "NFO")
+        & (df_all["instrumenttype"] == "FUTIDX")
+        & (df_all["name"] == "NIFTY")
     ].copy()
     if futs.empty:
         return None, None
@@ -380,8 +398,8 @@ def get_nifty_fut_token(scrip_df):
 
 
 def prev_day_hl(d1):
-    ts = pd.to_datetime(d1["timestamp"])
-    days = ts.dt.normalize()
+    ts = pd.to_datetime(d1.index)
+    days = ts.normalize()
     uniq = sorted(days.unique())
     if len(uniq) < 2:
         return None, None
@@ -417,7 +435,7 @@ def scan_nifty_fut(df, fut_sym, tok, tf, htf_trend, pdh, pdl):
     true_rng = np.maximum(h - l, np.maximum(np.abs(h - prev_c), np.abs(l - prev_c)))
     atr = pd.Series(true_rng).ewm(alpha=1 / 14, adjust=False).mean().to_numpy()
     body_ratio = np.abs(c - o) / rng
-    dep_base_mult = 5.0 if tf == "5m" else 3.5
+    dep_base_mult = 5.0 if tf == "5m" else 3.0
 
     idx = recent_start
     while idx < n - 2:
@@ -542,7 +560,7 @@ def scan_nifty_fut(df, fut_sym, tok, tf, htf_trend, pdh, pdl):
             continue
 
         legout_vol = np.max(v[legout_start : last_legout_idx + 1])
-        if not (max_base_vol < legin_vol < legout_vol):
+        if legout_vol <= max_base_vol:
             idx += 1
             continue
 
@@ -608,8 +626,6 @@ def scan_nifty_fut(df, fut_sym, tok, tf, htf_trend, pdh, pdl):
             "current_price": curr_price,
         })
         idx = last_legout_idx + 1
-
-
 def main():
     api = login()
     df_all = load_instruments()
@@ -629,9 +645,8 @@ def main():
     nfo = nfo[nfo["exp_dt"] >= today_norm]
     nfo["strike_val"] = pd.to_numeric(nfo["strike"], errors="coerce") / 100.0
 
-    targets = list() # (option_symbol, token, exchange, category)
+    targets = list()
 
-    # 1. Index ATM +-1 Strike (Nearest Expiry)
     for idx_name, info in INDICES.items():
         spot = spot_ltps.get(info["token"])
         if not spot:
@@ -647,7 +662,6 @@ def main():
         for _, r in picked.iterrows():
             targets.append((r["symbol"], r["token"], "NFO", "INDEX"))
 
-    # 2. Nifty 100 Stock ATM Options (Nearest Expiry)
     for sym, tk in eq_map.items():
         spot = spot_ltps.get(str(tk))
         if not spot:
@@ -665,7 +679,6 @@ def main():
         for _, r in picked.iterrows():
             targets.append((r["symbol"], r["token"], "NFO", "STOCK"))
 
-    # 3. MCX Commodity ATM Options (CRUDEOIL, NATURALGAS, GOLD, SILVER, COPPER, ZINC)
     mcx_all = df_all[df_all["exch_seg"] == "MCX"].copy()
     mcx_all["exp_dt"] = pd.to_datetime(mcx_all["expiry"], format="%d%b%Y", errors="coerce")
     mcx_all = mcx_all[mcx_all["exp_dt"] >= today_norm]
@@ -693,14 +706,13 @@ def main():
         avail_strikes = osub["strike_val"].unique()
         if len(avail_strikes) == 0:
             continue
-        # Pick closest ATM strike + 1 strike above/below for liquid commodities
         sorted_strikes = sorted(avail_strikes, key=lambda x: abs(x - spot))
         picked_strikes = sorted_strikes[:2]
         picked = osub[osub["strike_val"].isin(picked_strikes)]
         for _, r in picked.iterrows():
             targets.append((r["symbol"], r["token"], "MCX", "COMMODITY"))
 
-    print(f"Scanning {len(targets)} Option contracts (Index + Nifty 100 + MCX) across 5 timeframes...", flush=True)
+    print(f"Scanning {len(targets)} Option contracts (STOCK: 15m/30m/120m | INDEX+MCX: 3m/5m 1:5 + 15m/30m/120m)...", flush=True)
 
     for i, (opt_sym, tok, exch, asset_cat) in enumerate(targets, 1):
         offset_str = "9h00min" if exch == "MCX" else "9h15min"
@@ -720,21 +732,28 @@ def main():
         if i % 25 == 0:
             print(f"Scanned {i}/{len(targets)} options...", flush=True)
 
-    fut_sym, fut_tok = get_nifty_fut_token(scrip_df)
-    print(f"NIFTY FUT TARGET: {fut_sym} ({fut_tok})", flush=True)
-    if fut_sym and fut_tok:
-        d1_fut = candles(api, "NFO", fut_tok, "ONE_MINUTE", 12)
-        if d1_fut is not None and len(d1_fut) >= 30:
-            pdh, pdl = prev_day_hl(d1_fut)
-            df_1h_fut = resamp(d1_fut, "1h", "9h15min")
-            htf_fut = calc_htf_trend(df_1h_fut)
-            print(f"NIFTY FUT PDH:{pdh} PDL:{pdl} HTF:{htf_fut}", flush=True)
-            for rule, tf_label in [("5min", "5m"), ("15min", "15m")]:
-                df_fut_tf = resamp(d1_fut, rule, "9h15min")
-                scan_nifty_fut(df_fut_tf, fut_sym, fut_tok, tf_label, htf_fut, pdh, pdl)
+    flush_batch()
+
+    try:
+        fut_sym, fut_tok = get_nifty_fut_token(df_all)
+        print(f"NIFTY FUT TARGET: {fut_sym} ({fut_tok})", flush=True)
+        if fut_sym and fut_tok:
+            d1_fut = candles(api, "NFO", fut_tok, "ONE_MINUTE", 12)
+            if d1_fut is not None and len(d1_fut) >= 30:
+                pdh, pdl = prev_day_hl(d1_fut)
+                df_1h_fut = resamp(d1_fut, "1h", "9h15min")
+                htf_fut = calc_htf_trend(df_1h_fut)
+                print(f"NIFTY FUT PDH:{pdh} PDL:{pdl} HTF:{htf_fut}", flush=True)
+                for rule, tf_label in [("5min", "5m"), ("15min", "15m")]:
+                    df_fut_tf = resamp(d1_fut, rule, "9h15min")
+                    scan_nifty_fut(df_fut_tf, fut_sym, fut_tok, tf_label, htf_fut, pdh, pdl)
+    except Exception as e:
+        print(f"NIFTY FUT ERROR: {e}", flush=True)
 
     flush_batch()
+    print(f"TOTAL QUEUED ZONES: {TOTAL_QUEUED}", flush=True)
     print("OPTIONS + MCX SCAN COMPLETED!", flush=True)
+
 
 if __name__ == "__main__":
     main()
