@@ -137,7 +137,7 @@ def wick_ok(o, h, l, c, i):
     if c[i] < o[i]: return (c[i] - l[i]) > eps
     return (h[i] - c[i]) > eps and (c[i] - l[i]) > eps
 
- OPT_BASE_MAX_RANGE_RATIO = 0.40
+OPT_BASE_MAX_RANGE_RATIO = 0.40
 def scan_option(df, opt_sym, tok, exch, tf, asset_cat, htf_trend):
     if df is None or len(df) < 20:
         return
