@@ -33,6 +33,30 @@ def flush_batch():
         print(f"Sheet Send Error: {e}", flush=True)
     BATCH_ITEMS = list()
 
+TG_TOKEN = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
+TG_CHAT = (os.environ.get("TELEGRAM_CHAT_ID") or "").strip()
+TG_SENT_COUNT = 0
+MAX_TG_PER_RUN = 5
+
+def send_tg_zone(msg):
+    global TG_SENT_COUNT
+    if not TG_TOKEN or not TG_CHAT or TG_SENT_COUNT >= MAX_TG_PER_RUN:
+        return
+    url = "https://api." + "telegram" + ".org/bot" + TG_TOKEN + "/sendMessage"
+    for cid in TG_CHAT.split(","):
+        cid = cid.strip()
+        if not cid:
+            continue
+        try:
+            r = requests.post(
+                url,
+                json={"chat_id": cid, "text": msg, "parse_mode": "HTML", "disable_web_page_preview": True},
+                timeout=15,
+            )
+            if r.status_code == 200:
+                TG_SENT_COUNT += 1
+        except Exception as e:
+            print(f"TG Option Error: {e}", flush=True)
 
 def queue_item(item):
     global TOTAL_QUEUED
@@ -372,6 +396,18 @@ def scan_option(df, opt_sym, tok, exch, tf, asset_cat, htf_trend):
             "target_price": target_price,
             "current_price": curr_price,
         })
+        if dist_pct <= 0.015 and (tf not in ("3m", "5m") or asset_cat != "STOCK"):
+            send_tg_zone(
+                f"⚡ <b>OPTION ZONE ALERT [{exch}]</b>\n\n"
+                f"📌 <b>Contract:</b> <code>{opt_sym}</code> | <b>TF:</b> <code>{tf}</code>\n"
+                f"📊 <b>Zone:</b> <code>{zlabel}</code> | <b>HTF:</b> <code>{htf_trend}</code>\n"
+                f"💰 <b>LTP:</b> <code>{curr_price}</code> ({round(dist_pct * 100, 2)}% away)\n"
+                f"🔵 <b>Entry:</b> <code>{entry_price}</code>\n"
+                f"🛑 <b>SL:</b> <code>{sl_price}</code> | 🎯 <b>TP (1:3):</b> <code>{target_price}</code>"
+            )
+
+        
+        
         idx = last_legout_idx + 1
 
 
@@ -625,6 +661,18 @@ def scan_nifty_fut(df, fut_sym, tok, tf, htf_trend, pdh, pdl):
             "target_price": target_price,
             "current_price": curr_price,
         })
+        fut_dist = abs(curr_price - entry_price) / curr_price if curr_price > 0 else 1.0
+        if fut_dist <= 0.01:
+            send_tg_zone(
+                f"🔥 <b>NIFTY FUT + PDHL ALERT</b>\n\n"
+                f"📌 <b>Contract:</b> <code>{fut_sym} [{atm_strike}{opt_side}]</code> | <b>TF:</b> <code>{tf}</code>\n"
+                f"📊 <b>Zone:</b> <code>{zt} PDHL</code> | <b>HTF:</b> <code>{htf_trend}</code>\n"
+                f"💰 <b>LTP:</b> <code>{curr_price}</code>\n"
+                f"🔵 <b>Entry:</b> <code>{entry_price}</code>\n"
+                f"🛑 <b>SL:</b> <code>{sl_price}</code> | 🎯 <b>TP (1:2):</b> <code>{target_price}</code>"
+            )
+
+        
         idx = last_legout_idx + 1
 def main():
     api = login()
