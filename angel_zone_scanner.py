@@ -74,34 +74,6 @@ def flush_batch():
 
 SEEN_KEYS = set()
 
-TG_TOKEN = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
-TG_CHAT = (os.environ.get("TELEGRAM_CHAT_ID") or "").strip()
-TG_SENT_COUNT = 0
-MAX_TG_PER_RUN = 5
-
-
-def send_tg_zone(msg):
-    global TG_SENT_COUNT
-    if not TG_TOKEN or not TG_CHAT or TG_SENT_COUNT >= MAX_TG_PER_RUN:
-        return
-    url = "https://api." + "telegram" + ".org/bot" + TG_TOKEN + "/sendMessage"
-    for cid in TG_CHAT.split(","):
-        cid = cid.strip()
-        if not cid:
-            continue
-        try:
-            r = requests.post(
-                url,
-                json={"chat_id": cid, "text": msg, "parse_mode": "HTML", "disable_web_page_preview": True},
-                timeout=15,
-            )
-            if r.status_code == 200:
-                TG_SENT_COUNT += 1
-        except Exception as e:
-            print(f"TG Zone Error: {e}", flush=True)
-
-
-
 def queue_item(item):
     key = item.get("zone_id") or "|".join(str(item.get(k, "")) for k in ("time_frame", "stock", "legin_date", "zone_type", "entry_price"))
     if key in SEEN_KEYS:
@@ -602,7 +574,7 @@ def scan(df, sym, tf, htf_tf="N/A", htf_ema_val=None, datr=0.0, tok=""):
         if dist_pct <= 0.01 and tf not in ("3m", "5m") and (special_base or is_multi):
             tv_sym = f"NSE:{sym.replace('&', '_')}"
             tv_tf_map = {"15m": "15", "120m": "120", "Daily": "1D", "Weekly": "1W", "Monthly": "1M"}
-            tv_url = f"https://tradingview.com{tv_sym}&interval={tv_tf_map.get(tf, '60')}"
+            tv_url = "https://www." + "tradingview" + f".com/chart/?symbol={tv_sym}&interval={tv_tf_map.get(tf, '60')}"
             send_tg_zone(
                 f"🇮🇳 <b>NSE STOCK ZONE ALERT</b>\n\n"
                 f"📌 <b>Stock:</b> <code>{sym}</code> | <b>TF:</b> <code>{tf}</code>\n"
