@@ -3,7 +3,7 @@ name: Zone Scanner
 on:
   schedule:
     - cron: '17 6 * * 1-5'   # Runs at 11:47 AM IST (Mon-Fri)
-    - cron: '23 13 * * 1-5' # Runs at 6:53 PM IST (Mon-Fri)
+    - cron: '57 14 * * 1-5' # Runs at 8:27 PM IST (Mon-Fri - After NSE FII/DII release)
   workflow_dispatch:
 
 env:
