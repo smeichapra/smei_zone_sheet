@@ -42,6 +42,7 @@ DEL_MAP = {}
 CORP_MAP = {}
 SECTOR_MAP = {}
 
+
 def get_n500():
     global SECTOR_MAP
     u1 = "https://" + ".".join(["www", "niftyindices", "com"]) + "/IndexConstituent/ind_nifty500list.csv"
@@ -61,6 +62,7 @@ def get_n500():
             pass
     return set()
 
+
 def flush_batch():
     global BATCH_ITEMS
     if not BATCH_ITEMS:
@@ -72,7 +74,9 @@ def flush_batch():
         print(f"Sheet Send Error: {e}", flush=True)
     BATCH_ITEMS = list()
 
+
 SEEN_KEYS = set()
+
 
 def queue_item(item):
     key = item.get("zone_id") or "|".join(str(item.get(k, "")) for k in ("time_frame", "stock", "legin_date", "zone_type", "entry_price"))
@@ -83,6 +87,7 @@ def queue_item(item):
     if len(BATCH_ITEMS) >= 25:
         flush_batch()
 
+
 def login():
     obj = SmartConnect(api_key=API_KEY)
     d = obj.generateSession(CLIENT_ID, MPIN, pyotp.TOTP(TOTP).now())
@@ -90,6 +95,7 @@ def login():
         print("LOGIN OK!", flush=True)
         return obj
     raise Exception(f"Login Fail: {d}")
+
 
 def get_tokens():
     h1 = ".".join(["margincalculator", "angelbroking", "com"])
@@ -106,28 +112,6 @@ def get_tokens():
         except Exception as e:
             print(f"Token URL warning: {e}", flush=True)
     raise Exception("Could not load Angel tokens")
-
-SECTOR_MAP = {}
-
-def get_n500():
-    global SECTOR_MAP
-    u1 = "https://" + ".".join(["www", "niftyindices", "com"]) + "/IndexConstituent/ind_nifty500list.csv"
-    u2 = "https://" + ".".join(["archives", "nseindia", "com"]) + "/content/indices/ind_nifty500list.csv"
-    for u in [u1, u2]:
-        try:
-            r = requests.get(u, headers={"User-Agent": "Mozilla/5.0"}, timeout=15)
-            if "Symbol" in r.text:
-                df_n = pd.read_csv(io.StringIO(r.text))
-                df_n["Symbol"] = df_n["Symbol"].str.strip()
-                if "Industry" in df_n.columns:
-                    SECTOR_MAP = dict(zip(df_n["Symbol"], df_n["Industry"].fillna("Other").str.strip()))
-                syms = set(df_n["Symbol"].tolist())
-                print(f"Nifty 500 loaded: {len(syms)} (Sectors: {len(SECTOR_MAP)})", flush=True)
-                return syms
-        except Exception:
-            pass
-    return set()
-
 
 def fetch_nse_institutional_data():
     global DEL_MAP, CORP_MAP
@@ -203,6 +187,7 @@ def fetch_nse_institutional_data():
     CORP_MAP = corp_map
     return fii_date, fii_net, dii_net
 
+
 def get_scr():
     if not SURL:
         return set()
@@ -221,6 +206,7 @@ def get_scr():
         p += 1
     print(f"Screener stocks: {len(syms)}", flush=True)
     return syms
+
 
 def candles(api, tok, iv, days):
     params = {
@@ -248,25 +234,16 @@ def candles(api, tok, iv, days):
             return None
     return None
 
+
 def resamp(df, rule, off=None):
     agg = {"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"}
     return (df.resample(rule, origin="start_day", offset=off).agg(agg) if off else df.resample(rule).agg(agg)).dropna().reset_index()
+
 
 def get_ema20_val(df):
     if df is None or len(df) < 20:
         return None
     return round(float(df["close"].ewm(span=20, adjust=False).mean().iloc[-1]), 2)
-
-def get_datr_val(df_1d):
-    if df_1d is None or len(df_1d) < 15:
-        return 0.0
-    h = df_1d["high"].to_numpy()
-    l = df_1d["low"].to_numpy()
-    c = df_1d["close"].to_numpy()
-    pc = np.concatenate(([df_1d["open"].iloc[0]], c[:-1]))
-    tr = np.maximum(h - l, np.maximum(np.abs(h - pc), np.abs(l - pc)))
-    datr = pd.Series(tr).ewm(alpha=1/14, adjust=False).mean().iloc[-1]
-    return round(float(datr), 2)
 
 
 HTF_MAP = {
@@ -282,6 +259,7 @@ HTF_MAP = {
 BASE_MAX_RANGE_RATIO = 0.40
 SPECIAL_BASE_MAX_BODY_RATIO = 0.25
 
+
 def body_cover_pct(o, c, cover_i, target_i):
     t_lo, t_hi = min(o[target_i], c[target_i]), max(o[target_i], c[target_i])
     c_lo, c_hi = min(o[cover_i], c[cover_i]), max(o[cover_i], c[cover_i])
@@ -290,6 +268,7 @@ def body_cover_pct(o, c, cover_i, target_i):
         return 0.0
     return max(0.0, min(t_hi, c_hi) - max(t_lo, c_lo)) / size
 
+
 def wick_ok(o, h, l, c, i):
     eps = 1e-9
     if c[i] > o[i]:
@@ -297,6 +276,7 @@ def wick_ok(o, h, l, c, i):
     if c[i] < o[i]:
         return (c[i] - l[i]) > eps
     return (h[i] - c[i]) > eps and (c[i] - l[i]) > eps
+
 
 def get_datr_val(df_1d):
     if df_1d is None or len(df_1d) < 15:
@@ -309,40 +289,38 @@ def get_datr_val(df_1d):
     tr = np.maximum(h - l, np.maximum(np.abs(h - pc), np.abs(l - pc)))
     datr = pd.Series(tr).ewm(alpha=1/14, adjust=False).mean().to_numpy()[-1]
     return round(float(datr), 2)
-
 def scan(df, sym, tf, htf_tf="N/A", htf_ema_val=None, datr=0.0, tok=""):
-
     if df is None or len(df) < 20:
         return
-    
+
     o = df["open"].to_numpy()
     h = df["high"].to_numpy()
     l = df["low"].to_numpy()
     c = df["close"].to_numpy()
     v = df["volume"].to_numpy()
     ts = df["timestamp"].to_numpy()
-    
+
     prev_c = np.empty_like(c)
     prev_c[0] = o[0]
     prev_c[1:] = c[:-1]
-    
+
     rng = np.where((h - l) == 0, 0.0001, h - l)
     true_rng = np.maximum(h - l, np.maximum(np.abs(h - prev_c), np.abs(l - prev_c)))
     atr = pd.Series(true_rng).ewm(alpha=1/14, adjust=False).mean().to_numpy()
-    
+
     body = np.abs(c - o)
     body_ratio = body / rng
-    
+
     n = len(df)
     is_htf = tf in ["Daily", "Weekly", "Monthly"]
     start_pos = 15 if is_htf else max(15, n - 500)
-    
+
     idx = start_pos
     while idx < n - 2:
         if body_ratio[idx-1] < 0.55 or true_rng[idx-1] <= atr[idx-1]:
             idx += 1
             continue
-            
+
         legin_rng = rng[idx-1]
         legin_vol = v[idx-1]
         is_legin_bull = c[idx-1] > o[idx-1]
@@ -359,11 +337,11 @@ def scan(df, sym, tf, htf_tf="N/A", htf_ema_val=None, datr=0.0, tok=""):
                 base_count += 1
             else:
                 break
-                
+
         if base_count == 0:
             idx += 1
             continue
-            
+
         base_start = idx
         base_end = idx + base_count - 1
 
@@ -376,24 +354,24 @@ def scan(df, sym, tf, htf_tf="N/A", htf_ema_val=None, datr=0.0, tok=""):
         base_high = np.max(h[base_start : base_end + 1])
         base_low = np.min(l[base_start : base_end + 1])
         max_single_base_rng = np.max(rng[base_start : base_end + 1])
-        
+
         max_base_vol = np.max(v[base_start : base_end + 1])
         if max_base_vol >= legin_vol:
             idx += 1
             continue
-            
+
         legout_start = base_end + 1
         legout_count = 0
         direction = None
-        
+
         for k in range(legout_start, min(legout_start + 3, n - 1)):
             is_gap_up = l[k] > base_high and c[k] >= o[k]
             is_gap_dn = h[k] < base_low and c[k] <= o[k]
             is_strong = (body_ratio[k] >= 0.60) and (true_rng[k] > atr[k])
-            
+
             if not (is_strong or is_gap_up or is_gap_dn):
                 break
-                
+
             if (c[k] > o[k] and c[k] > base_high) or is_gap_up:
                 if direction in [None, "BULL"]:
                     direction = "BULL"
@@ -408,11 +386,11 @@ def scan(df, sym, tf, htf_tf="N/A", htf_ema_val=None, datr=0.0, tok=""):
                     break
             else:
                 break
-                
+
         if legout_count < 1:
             idx += 1
             continue
-            
+
         last_legout_idx = legout_start + legout_count - 1
         if last_legout_idx >= n - 1:
             break
@@ -456,16 +434,16 @@ def scan(df, sym, tf, htf_tf="N/A", htf_ema_val=None, datr=0.0, tok=""):
             total_legout_move = np.max(h[legout_start : last_legout_idx + 1]) - base_low
         else:
             total_legout_move = base_high - np.min(l[legout_start : last_legout_idx + 1])
-            
+
         if not (total_legout_move > legin_rng and total_legout_move >= 3.5 * max_single_base_rng):
             idx += 1
             continue
-            
+
         legout_vol = np.max(v[legout_start : last_legout_idx + 1])
         if not (max_base_vol < legin_vol < legout_vol):
             idx += 1
             continue
-            
+
         zt, entry_price, sl_price, target_price = None, 0.0, 0.0, 0.0
         is_reversal = (direction == "BULL" and not is_legin_bull) or (direction == "BEAR" and is_legin_bull)
         sl_from = (idx - 1) if is_reversal else base_start
@@ -492,21 +470,21 @@ def scan(df, sym, tf, htf_tf="N/A", htf_ema_val=None, datr=0.0, tok=""):
                 idx += 1
                 continue
             target_price = round(entry_price - (3.0 * risk), 2)
-            
+
             legout_bottom = np.min(l[legout_start : last_legout_idx + 1])
             if legout_bottom <= target_price and np.max(h[last_legout_idx + 1:]) < entry_price:
                 zt = "RBD" if is_legin_bull else "DBD"
-                
+
         if not zt:
             idx += 1
             continue
-            
+
         curr_price = float(c[-1])
         dist_pct = abs(curr_price - entry_price) / curr_price
         if is_htf and dist_pct > 0.15:
             idx += 1
             continue
-            
+
         is_single_base = (base_count == 1)
         if direction == "BULL":
             is_opp_base = bool(np.any(c[base_start : base_end + 1] < o[base_start : base_end + 1]))
@@ -526,7 +504,7 @@ def scan(df, sym, tf, htf_tf="N/A", htf_ema_val=None, datr=0.0, tok=""):
         date_style = "NORMAL"
         if is_315:
             date_style = "BOLD" if is_opp_base else "ITALIC"
-            
+
         is_multi = legout_count >= 2
         is_gap = bool(o[legout_start] > h[base_end]) if direction == "BULL" else bool(o[legout_start] < l[base_end])
         zlabel = zt + (" ⚡Gap" if is_gap else "")
@@ -550,7 +528,7 @@ def scan(df, sym, tf, htf_tf="N/A", htf_ema_val=None, datr=0.0, tok=""):
             inst_events_str = "NA"
 
         print(f"1:3 ZONE [{tf}] {sym} -> {zlabel} ({inst_events_str}) | Entry:{entry_price} | SL:{sl_price} | TP:{target_price}", flush=True)
-        
+
         queue_item({
             "zone_id": f"{sym}-{entry_price}-{tf}-{t_legin.strftime('%Y%m%d%H%M')}-{zt}",
             "stock": sym,
@@ -583,9 +561,9 @@ def scan(df, sym, tf, htf_tf="N/A", htf_ema_val=None, datr=0.0, tok=""):
                 f"🔵 <b>Entry:</b> <code>{entry_price}</code>\n"
                 f"🛑 <b>SL:</b> <code>{sl_price}</code> | 🎯 <b>TP (1:3):</b> <code>{target_price}</code>\n"
                 f"🏛 <b>Inst:</b> <code>{inst_events_str}</code>\n"
-                f"🔗 <a href=\"{tv_url}\">View Chart</a>"
-            )     
-            
+                f'🔗 <a href="{tv_url}">View Chart</a>'
+            )
+
         idx = last_legout_idx + 1
 
 def brk(df_1d, sym):
@@ -678,7 +656,6 @@ def eval_record(df, rec):
     is_long = tp > entry
     times = df["timestamp"].dt.strftime("%Y-%m-%d %H:%M").to_numpy()
     
-    # हमेशा legout_date के बाद की कैंडल्स से ही ट्रैकिंग शुरू करें
     start_dt = str(rec.get("legout_date") or rec["legin_date"])
     mask = times > start_dt
     hi = df["high"].to_numpy()[mask]
@@ -795,7 +772,6 @@ if DEL_MAP:
     except Exception as e:
         print(f"Delivery post error: {e}", flush=True)
 
-
 alls = n500.union(scr)
 print(f"Scanning {len(alls)} stocks...", flush=True)
 
@@ -831,7 +807,6 @@ for i, s in enumerate(alls, 1):
                         val = ema_vals.get(parent_tf)
                         scan(frames[tf_name], s, tf_name, parent_tf, val, datr_val, tk)
 
-
             if s in scr:
                 brk(dd1, s)
         time.sleep(0.20)
@@ -845,3 +820,5 @@ for i, s in enumerate(alls, 1):
 flush_batch()
 track_history(api, smap)
 print("SCAN COMPLETED!", flush=True)
+
+
