@@ -710,9 +710,9 @@ def track_history(api, smap):
             need_intra = any(x["time_frame"] in INTRADAY_TFS for x in recs)
             need_htf = any(x["time_frame"] not in INTRADAY_TFS for x in recs)
             d1 = candles(api, tk, "ONE_MINUTE", TRACK_INTRADAY_DAYS) if need_intra else None
-            time.sleep(0.20)
+            time.sleep(0.38)
             dd1 = candles(api, tk, "ONE_DAY", 1500) if need_htf else None
-            time.sleep(0.20)
+            time.sleep(0.38)
             for rec in recs:
                 df = tf_frame(d1, dd1, rec["time_frame"])
                 if df is None or len(df) == 0:
@@ -741,6 +741,7 @@ def track_history(api, smap):
         except Exception as e:
             print(f"Dashboard update error: {e}", flush=True)
     print(f"Dashboard tracked: {len(records)} open records, {len(updates)} updated", flush=True)
+
 
 api, smap, n500, scr = login(), get_tokens(), get_n500(), get_scr()
 
@@ -789,7 +790,7 @@ for i, s in enumerate(alls, 1):
                 for r, l in [("3min","3m"), ("5min","5m"), ("15min","15m"), ("2h","120m")]:
                     frames[l] = resamp(d1, r, "9h15min")
                     ema_vals[l] = get_ema20_val(frames[l])
-            time.sleep(0.20)
+            time.sleep(0.38)
             
         dd1 = candles(api, tk, "ONE_DAY", 1500)
         if dd1 is not None:
@@ -809,7 +810,7 @@ for i, s in enumerate(alls, 1):
 
             if s in scr:
                 brk(dd1, s)
-        time.sleep(0.20)
+        time.sleep(0.38)
         
         if i % 50 == 0:
             print(f"Done {i}/{len(alls)}", flush=True)
@@ -820,5 +821,6 @@ for i, s in enumerate(alls, 1):
 flush_batch()
 track_history(api, smap)
 print("SCAN COMPLETED!", flush=True)
+
 
 
