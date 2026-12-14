@@ -2,8 +2,8 @@ name: Zone Scanner
 
 on:
   schedule:
-    - cron: '0 6 * * 1-5'   # Runs at 11:30 AM IST (Mon-Fri)
-    - cron: '30 13 * * 1-5' # Runs at 7:00 PM IST (Mon-Fri)
+    - cron: '17 6 * * 1-5'   # Runs at 11:47 AM IST (Mon-Fri)
+    - cron: '23 13 * * 1-5' # Runs at 6:53 PM IST (Mon-Fri)
   workflow_dispatch:
 
 env:
@@ -12,7 +12,7 @@ env:
 jobs:
   scan:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -34,7 +34,7 @@ jobs:
           SHEET_WEBHOOK: ${{ secrets.SHEET_WEBHOOK }}
           SHEET_SECRET_KEY: ${{ secrets.SHEET_SECRET_KEY }}
           SCREENER_URL: ${{ secrets.SCREENER_URL }}
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          # TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          # TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
 
         run: python angel_zone_scanner.py
