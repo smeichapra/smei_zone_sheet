@@ -1,4 +1,5 @@
-import os, io, time, pyotp, requests, numpy as np, pandas as pd
+import os, io, time, threading, pyotp, requests, numpy as np, pandas as pd
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from bs4 import BeautifulSoup
 from datetime import datetime, timedelta
 from SmartApi import SmartConnect
@@ -10,38 +11,17 @@ TOTP = (os.environ.get("ANGEL_TOTP_SECRET") or "").replace(" ", "").strip()
 HOOK = (os.environ.get("SHEET_WEBHOOK") or "").strip()
 SKEY = (os.environ.get("SHEET_SECRET_KEY") or "").strip()
 SURL = (os.environ.get("SCREENER_URL") or "").strip()
-TG_TOKEN = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
-TG_CHAT = (os.environ.get("TELEGRAM_CHAT_ID") or "").strip()
-TG_SENT_COUNT = 0
-MAX_TG_PER_RUN = 5
-
-
-def send_tg_zone(msg):
-    global TG_SENT_COUNT
-    if not TG_TOKEN or not TG_CHAT or TG_SENT_COUNT >= MAX_TG_PER_RUN:
-        return
-    url = "https://api.telegram" + ".org/bot" + TG_TOKEN + "/sendMessage"
-    for cid in TG_CHAT.split(","):
-        cid = cid.strip()
-        if not cid:
-            continue
-        try:
-            r = requests.post(
-                url,
-                json={"chat_id": cid, "text": msg, "parse_mode": "HTML", "disable_web_page_preview": True},
-                timeout=15,
-            )
-            if r.status_code == 200:
-                TG_SENT_COUNT += 1
-        except Exception as e:
-            print(f"TG Zone Error: {e}", flush=True)
-
 
 BATCH_ITEMS = list()
+SEEN_KEYS = set()
 DEL_MAP = {}
 CORP_MAP = {}
 SECTOR_MAP = {}
 
+QUEUE_LOCK = threading.Lock()
+LOGIN_LOCK = threading.Lock()
+API_LOCK = threading.Lock()
+LAST_API_CALL = [0.0]
 
 def get_n500():
     global SECTOR_MAP
@@ -62,7 +42,6 @@ def get_n500():
             pass
     return set()
 
-
 def flush_batch():
     global BATCH_ITEMS
     if not BATCH_ITEMS:
@@ -74,19 +53,15 @@ def flush_batch():
         print(f"Sheet Send Error: {e}", flush=True)
     BATCH_ITEMS = list()
 
-
-SEEN_KEYS = set()
-
-
 def queue_item(item):
-    key = item.get("zone_id") or "|".join(str(item.get(k, "")) for k in ("time_frame", "stock", "legin_date", "zone_type", "entry_price"))
-    if key in SEEN_KEYS:
-        return
-    SEEN_KEYS.add(key)
-    BATCH_ITEMS.append(item)
-    if len(BATCH_ITEMS) >= 25:
-        flush_batch()
-
+    with QUEUE_LOCK:
+        key = item.get("zone_id") or "|".join(str(item.get(k, "")) for k in ("time_frame", "stock", "legin_date", "zone_type", "entry_price"))
+        if key in SEEN_KEYS:
+            return
+        SEEN_KEYS.add(key)
+        BATCH_ITEMS.append(item)
+        if len(BATCH_ITEMS) >= 250:
+            flush_batch()
 
 def login():
     obj = SmartConnect(api_key=API_KEY)
@@ -95,7 +70,6 @@ def login():
         print("LOGIN OK!", flush=True)
         return obj
     raise Exception(f"Login Fail: {d}")
-
 
 def get_tokens():
     h1 = ".".join(["margincalculator", "angelbroking", "com"])
@@ -187,7 +161,6 @@ def fetch_nse_institutional_data():
     CORP_MAP = corp_map
     return fii_date, fii_net, dii_net
 
-
 def get_scr():
     if not SURL:
         return set()
@@ -207,8 +180,7 @@ def get_scr():
     print(f"Screener stocks: {len(syms)}", flush=True)
     return syms
 
-
-def candles(api, tok, iv, days):
+def candles(api_holder, tok, iv, days):
     params = {
         "exchange": "NSE",
         "symboltoken": str(tok),
@@ -217,34 +189,42 @@ def candles(api, tok, iv, days):
         "todate": datetime.now().strftime("%Y-%m-%d %H:%M")
     }
     for attempt in range(3):
+        with API_LOCK:
+            elapsed = time.time() - LAST_API_CALL[0]
+            if elapsed < 0.36:
+                time.sleep(0.36 - elapsed)
+            LAST_API_CALL[0] = time.time()
         try:
-            res = api.getCandleData(params)
+            res = api_holder[0].getCandleData(params)
             if res and res.get("status") and res.get("data"):
                 df = pd.DataFrame(res["data"], columns=["timestamp", "open", "high", "low", "close", "volume"])
                 df["timestamp"] = pd.to_datetime(df["timestamp"])
                 return df.set_index("timestamp")
-            if res and res.get("errorcode") == "AB1021":
-                time.sleep(2)
+            err_code = res.get("errorcode") if res else ""
+            if err_code == "AB1021":
+                time.sleep(2.0)
+                continue
+            if err_code == "AG8001":
+                with LOGIN_LOCK:
+                    print("Token expired (AG8001), re-logging in...", flush=True)
+                    api_holder[0] = login()
                 continue
             return None
         except Exception as e:
             if "exceeding access rate" in str(e) or "Too many requests" in str(e):
-                time.sleep(2)
+                time.sleep(2.0)
                 continue
             return None
     return None
-
 
 def resamp(df, rule, off=None):
     agg = {"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"}
     return (df.resample(rule, origin="start_day", offset=off).agg(agg) if off else df.resample(rule).agg(agg)).dropna().reset_index()
 
-
 def get_ema20_val(df):
     if df is None or len(df) < 20:
         return None
     return round(float(df["close"].ewm(span=20, adjust=False).mean().iloc[-1]), 2)
-
 
 HTF_MAP = {
     "3m": "15m",
@@ -259,7 +239,6 @@ HTF_MAP = {
 BASE_MAX_RANGE_RATIO = 0.40
 SPECIAL_BASE_MAX_BODY_RATIO = 0.25
 
-
 def body_cover_pct(o, c, cover_i, target_i):
     t_lo, t_hi = min(o[target_i], c[target_i]), max(o[target_i], c[target_i])
     c_lo, c_hi = min(o[cover_i], c[cover_i]), max(o[cover_i], c[cover_i])
@@ -268,7 +247,6 @@ def body_cover_pct(o, c, cover_i, target_i):
         return 0.0
     return max(0.0, min(t_hi, c_hi) - max(t_lo, c_lo)) / size
 
-
 def wick_ok(o, h, l, c, i):
     eps = 1e-9
     if c[i] > o[i]:
@@ -276,7 +254,6 @@ def wick_ok(o, h, l, c, i):
     if c[i] < o[i]:
         return (c[i] - l[i]) > eps
     return (h[i] - c[i]) > eps and (c[i] - l[i]) > eps
-
 
 def get_datr_val(df_1d):
     if df_1d is None or len(df_1d) < 15:
@@ -549,23 +526,8 @@ def scan(df, sym, tf, htf_tf="N/A", htf_ema_val=None, datr=0.0, tok=""):
             "sl_price": sl_price,
             "target_price": target_price
         })
-        if dist_pct <= 0.01 and tf not in ("3m", "5m") and (special_base or is_multi):
-            tv_sym = f"NSE:{sym.replace('&', '_')}"
-            tv_tf_map = {"15m": "15", "120m": "120", "Daily": "1D", "Weekly": "1W", "Monthly": "1M"}
-            tv_url = "https://www." + "tradingview" + f".com/chart/?symbol={tv_sym}&interval={tv_tf_map.get(tf, '60')}"
-            send_tg_zone(
-                f"🇮🇳 <b>NSE STOCK ZONE ALERT</b>\n\n"
-                f"📌 <b>Stock:</b> <code>{sym}</code> | <b>TF:</b> <code>{tf}</code>\n"
-                f"📊 <b>Zone:</b> <code>{zlabel}</code>\n"
-                f"💰 <b>LTP:</b> <code>{round(curr_price, 2)}</code> ({round(dist_pct * 100, 2)}% away)\n"
-                f"🔵 <b>Entry:</b> <code>{entry_price}</code>\n"
-                f"🛑 <b>SL:</b> <code>{sl_price}</code> | 🎯 <b>TP (1:3):</b> <code>{target_price}</code>\n"
-                f"🏛 <b>Inst:</b> <code>{inst_events_str}</code>\n"
-                f'🔗 <a href="{tv_url}">View Chart</a>'
-            )
 
         idx = last_legout_idx + 1
-
 def brk(df_1d, sym):
     if df_1d is None or len(df_1d) < 5:
         return
@@ -604,7 +566,7 @@ def brk(df_1d, sym):
         lc = df.iloc[i]
         h52 = df.iloc[i-252:i]["high"].max()
         ds = lc["timestamp"].strftime("%Y-%m-%d")
-        
+
         if (lc["close"] > h52) and (lc["volume"] > 1.5*lc["vsma"]) and (lc["close"] > lc["open"]):
             queue_item({
                 "time_frame": "Investing",
@@ -619,7 +581,7 @@ def brk(df_1d, sym):
                 "sl_price": "",
                 "target_price": ""
             })
-            
+
         if (lc["atr"] < df.iloc[i-1]["atr"] < df.iloc[i-2]["atr"] < df.iloc[i-3]["atr"]) and (lc["close"] > df.iloc[i-20:i]["high"].max()) and (lc["volume"] > 1.3*lc["vsma"]):
             queue_item({
                 "time_frame": "Investing",
@@ -635,115 +597,8 @@ def brk(df_1d, sym):
                 "target_price": ""
             })
 
-INTRADAY_TFS = {"3m": "3min", "5m": "5min", "15m": "15min", "120m": "2h"}
-TRACK_INTRADAY_DAYS = 29
-
-def tf_frame(d1, dd1, tf):
-    if tf in INTRADAY_TFS:
-        return None if d1 is None else resamp(d1, INTRADAY_TFS[tf], "9h15min")
-    if dd1 is None:
-        return None
-    if tf == "Daily":
-        return dd1.reset_index()
-    if tf == "Weekly":
-        return resamp(dd1, "W-FRI")
-    if tf == "Monthly":
-        return resamp(dd1, "ME")
-    return None
-
-def eval_record(df, rec):
-    entry, sl, tp = float(rec["entry"]), float(rec["sl"]), float(rec["target"])
-    is_long = tp > entry
-    times = df["timestamp"].dt.strftime("%Y-%m-%d %H:%M").to_numpy()
-    
-    start_dt = str(rec.get("legout_date") or rec["legin_date"])
-    mask = times > start_dt
-    hi = df["high"].to_numpy()[mask]
-    lo = df["low"].to_numpy()[mask]
-    tt = times[mask]
-    
-    skip = 0 if rec.get("legout_date") else 5
-    status, entered_on, closed_on = "PENDING", "", ""
-    for t, hh, ll in zip(tt[skip:], hi[skip:], lo[skip:]):
-        sl_hit = (ll <= sl) if is_long else (hh >= sl)
-        tp_hit = (hh >= tp) if is_long else (ll <= tp)
-        
-        if sl_hit:
-            if not entered_on:
-                entered_on = str(t)
-            status, closed_on = "SL HIT", str(t)
-            break
-            
-        if status == "PENDING":
-            touched = (ll <= entry) if is_long else (hh >= entry)
-            if not touched:
-                continue
-            status, entered_on = "ENTERED", str(t)
-            continue
-            
-        if tp_hit:
-            status, closed_on = "TP HIT", str(t)
-            break
-            
-    return status, entered_on, closed_on
-
-def track_history(api, smap):
-    try:
-        r = requests.get(HOOK, params={"secret_key": SKEY, "action": "open"}, timeout=60)
-        records = r.json().get("records", list())
-    except Exception as e:
-        print(f"Dashboard fetch error: {e}", flush=True)
-        return
-    if not records:
-        print("Dashboard: No open records found", flush=True)
-        return
-    by_stock = dict()
-    for rec in records:
-        by_stock.setdefault(rec["stock"], list()).append(rec)
-
-    updates = list()
-    for sym, recs in by_stock.items():
-        tk = smap.get(sym)
-        if not tk:
-            continue
-        try:
-            need_intra = any(x["time_frame"] in INTRADAY_TFS for x in recs)
-            need_htf = any(x["time_frame"] not in INTRADAY_TFS for x in recs)
-            d1 = candles(api, tk, "ONE_MINUTE", TRACK_INTRADAY_DAYS) if need_intra else None
-            time.sleep(0.38)
-            dd1 = candles(api, tk, "ONE_DAY", 1500) if need_htf else None
-            time.sleep(0.38)
-            for rec in recs:
-                df = tf_frame(d1, dd1, rec["time_frame"])
-                if df is None or len(df) == 0:
-                    continue
-                st, ent, clo = eval_record(df, rec)
-                if (st, ent, clo) != (rec.get("status", ""), str(rec.get("entered_on", "")), str(rec.get("closed_on", ""))):
-                    updates.append({
-                        "zone_id": rec["zone_id"],
-                        "time_frame": rec["time_frame"],
-                        "stock": sym,
-                        "legin_date": rec["legin_date"],
-                        "legout_date": rec.get("legout_date", ""),
-                        "entry": rec["entry"],
-                        "status": st,
-                        "entered_on": ent,
-                        "closed_on": clo
-                    })
-        except Exception as e:
-            print(f"Track error {sym}: {e}", flush=True)
-            time.sleep(1)
-
-    for i in range(0, len(updates), 50):
-        try:
-            rr = requests.post(HOOK, json={"secret_key": SKEY, "action": "update_status", "updates": updates[i:i + 50]}, timeout=60)
-            print(f"Dashboard update response: {rr.text}", flush=True)
-        except Exception as e:
-            print(f"Dashboard update error: {e}", flush=True)
-    print(f"Dashboard tracked: {len(records)} open records, {len(updates)} updated", flush=True)
-
-
-api, smap, n500, scr = login(), get_tokens(), get_n500(), get_scr()
+api_holder = [login()]
+smap, n500, scr = get_tokens(), get_n500(), get_scr()
 
 fii_date, fii_net, dii_net = fetch_nse_institutional_data()
 if fii_net != "N/A":
@@ -755,7 +610,7 @@ if fii_net != "N/A":
             "fii": fii_net,
             "dii": dii_net
         }, timeout=20)
-        print(f"FII/DII Card Updated: FII={fii_net} | DII={dii_net}", flush=True)
+        print(f"FII/DII Card Updated ({fii_date}): FII={fii_net} | DII={dii_net}", flush=True)
     except Exception as e:
         print(f"FII/DII post error: {e}", flush=True)
 
@@ -773,26 +628,25 @@ if DEL_MAP:
     except Exception as e:
         print(f"Delivery post error: {e}", flush=True)
 
-alls = n500.union(scr)
-print(f"Scanning {len(alls)} stocks...", flush=True)
+alls = list(n500.union(scr))
+print(f"Scanning {len(alls)} stocks with 3 fast parallel workers...", flush=True)
 
-for i, s in enumerate(alls, 1):
+def process_stock(s):
     tk = smap.get(s)
     if not tk:
-        continue
+        return
     try:
         frames = {}
         ema_vals = {}
 
         if s in n500:
-            d1 = candles(api, tk, "ONE_MINUTE", 29)
+            d1 = candles(api_holder, tk, "ONE_MINUTE", 29)
             if d1 is not None:
-                for r, l in [("3min","3m"), ("5min","5m"), ("15min","15m"), ("2h","120m")]:
+                for r, l in [("3min", "3m"), ("5min", "5m"), ("15min", "15m"), ("2h", "120m")]:
                     frames[l] = resamp(d1, r, "9h15min")
                     ema_vals[l] = get_ema20_val(frames[l])
-            time.sleep(0.38)
-            
-        dd1 = candles(api, tk, "ONE_DAY", 1500)
+
+        dd1 = candles(api_holder, tk, "ONE_DAY", 1500)
         if dd1 is not None:
             if s in n500:
                 datr_val = get_datr_val(dd1)
@@ -810,17 +664,16 @@ for i, s in enumerate(alls, 1):
 
             if s in scr:
                 brk(dd1, s)
-        time.sleep(0.38)
-        
-        if i % 50 == 0:
-            print(f"Done {i}/{len(alls)}", flush=True)
     except Exception as e:
         print(f"Error {s}: {e}", flush=True)
-        time.sleep(1)
+
+completed_cnt = 0
+with ThreadPoolExecutor(max_workers=3) as executor:
+    futures = [executor.submit(process_stock, s) for s in alls]
+    for fut in as_completed(futures):
+        completed_cnt += 1
+        if completed_cnt % 50 == 0:
+            print(f"Done {completed_cnt}/{len(alls)}", flush=True)
 
 flush_batch()
-track_history(api, smap)
 print("SCAN COMPLETED!", flush=True)
-
-
-
