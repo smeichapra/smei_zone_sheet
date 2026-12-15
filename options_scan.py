@@ -1,4 +1,5 @@
-import os, io, time, pyotp, requests, numpy as np, pandas as pd
+import os, io, time, threading, pyotp, requests, numpy as np, pandas as pd
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 from SmartApi import SmartConnect
 
@@ -21,6 +22,10 @@ BATCH_ITEMS = list()
 SEEN_KEYS = set()
 TOTAL_QUEUED = 0
 
+QUEUE_LOCK = threading.Lock()
+LOGIN_LOCK = threading.Lock()
+API_LOCK = threading.Lock()
+LAST_API_CALL = [0.0]
 
 def flush_batch():
     global BATCH_ITEMS
@@ -37,38 +42,40 @@ TG_TOKEN = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
 TG_CHAT = (os.environ.get("TELEGRAM_CHAT_ID") or "").strip()
 TG_SENT_COUNT = 0
 MAX_TG_PER_RUN = 5
+TG_LOCK = threading.Lock()
 
 def send_tg_zone(msg):
     global TG_SENT_COUNT
-    if not TG_TOKEN or not TG_CHAT or TG_SENT_COUNT >= MAX_TG_PER_RUN:
-        return
-    url = "https://api." + "telegram" + ".org/bot" + TG_TOKEN + "/sendMessage"
-    for cid in TG_CHAT.split(","):
-        cid = cid.strip()
-        if not cid:
-            continue
-        try:
-            r = requests.post(
-                url,
-                json={"chat_id": cid, "text": msg, "parse_mode": "HTML", "disable_web_page_preview": True},
-                timeout=15,
-            )
-            if r.status_code == 200:
-                TG_SENT_COUNT += 1
-        except Exception as e:
-            print(f"TG Option Error: {e}", flush=True)
+    with TG_LOCK:
+        if not TG_TOKEN or not TG_CHAT or TG_SENT_COUNT >= MAX_TG_PER_RUN:
+            return
+        url = "https://api." + "telegram" + ".org/bot" + TG_TOKEN + "/sendMessage"
+        for cid in TG_CHAT.split(","):
+            cid = cid.strip()
+            if not cid:
+                continue
+            try:
+                r = requests.post(
+                    url,
+                    json={"chat_id": cid, "text": msg, "parse_mode": "HTML", "disable_web_page_preview": True},
+                    timeout=15,
+                )
+                if r.status_code == 200:
+                    TG_SENT_COUNT += 1
+            except Exception as e:
+                print(f"TG Option Error: {e}", flush=True)
 
 def queue_item(item):
     global TOTAL_QUEUED
-    key = "|".join(str(item.get(k, "")) for k in ("time_frame", "option_name", "legin_date", "entry_price"))
-    if key in SEEN_KEYS:
-        return
-    SEEN_KEYS.add(key)
-    BATCH_ITEMS.append(item)
-    TOTAL_QUEUED += 1
-    if len(BATCH_ITEMS) >= 25:
-        flush_batch()
-
+    with QUEUE_LOCK:
+        key = "|".join(str(item.get(k, "")) for k in ("time_frame", "option_name", "legin_date", "entry_price"))
+        if key in SEEN_KEYS:
+            return
+        SEEN_KEYS.add(key)
+        BATCH_ITEMS.append(item)
+        TOTAL_QUEUED += 1
+        if len(BATCH_ITEMS) >= 150:
+            flush_batch()
 
 def login():
     obj = SmartConnect(api_key=API_KEY)
@@ -77,7 +84,6 @@ def login():
         print("LOGIN OK!", flush=True)
         return obj
     raise Exception(f"Login Fail: {d}")
-
 
 def get_n100():
     u1 = "https://" + ".".join(["www", "niftyindices", "com"]) + "/IndexConstituent/ind_nifty100list.csv"
@@ -92,7 +98,6 @@ def get_n100():
         except Exception:
             pass
     return set()
-
 
 def load_instruments():
     h1 = ".".join(["margincalculator", "angelbroking", "com"])
@@ -109,23 +114,21 @@ def load_instruments():
             print(f"ScripMaster warning: {e}", flush=True)
     raise Exception("Could not load Angel ScripMaster")
 
-
-def get_bulk_ltps(api, exch, token_list):
+def get_bulk_ltps(api_holder, exch, token_list):
     ltps = dict()
     for i in range(0, len(token_list), 40):
         chunk = token_list[i:i + 40]
         try:
-            res = api.getMarketData("LTP", {exch: chunk})
+            res = api_holder[0].getMarketData("LTP", {exch: chunk})
             if res and res.get("status") and res.get("data"):
                 for item in res["data"].get("fetched", list()):
                     ltps[str(item["symbolToken"])] = float(item["ltp"])
         except Exception as e:
             print(f"{exch} LTP fetch warning: {e}", flush=True)
-        time.sleep(0.3)
+        time.sleep(0.36)
     return ltps
 
-
-def candles(api, exch, tok, iv, days):
+def candles(api_holder, exch, tok, iv, days):
     params = {
         "exchange": exch,
         "symboltoken": str(tok),
@@ -134,25 +137,34 @@ def candles(api, exch, tok, iv, days):
         "todate": datetime.now().strftime("%Y-%m-%d %H:%M"),
     }
     for _ in range(3):
+        with API_LOCK:
+            elapsed = time.time() - LAST_API_CALL[0]
+            if elapsed < 0.36:
+                time.sleep(0.36 - elapsed)
+            LAST_API_CALL[0] = time.time()
         try:
-            res = api.getCandleData(params)
+            res = api_holder[0].getCandleData(params)
             if res and res.get("status") and res.get("data"):
                 df = pd.DataFrame(res["data"], columns=["timestamp", "open", "high", "low", "close", "volume"])
                 df["timestamp"] = pd.to_datetime(df["timestamp"])
                 return df.set_index("timestamp")
-            if res and res.get("errorcode") == "AB1021":
-                time.sleep(2)
+            err_code = res.get("errorcode") if res else ""
+            if err_code == "AB1021":
+                time.sleep(2.0)
+                continue
+            if err_code == "AG8001":
+                with LOGIN_LOCK:
+                    print("Token expired (AG8001), re-logging in...", flush=True)
+                    api_holder[0] = login()
                 continue
             return None
         except Exception:
-            time.sleep(2)
+            time.sleep(2.0)
     return None
-
 
 def resamp(df, rule, off=None):
     agg = {"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"}
     return (df.resample(rule, origin="start_day", offset=off).agg(agg) if off else df.resample(rule).agg(agg)).dropna().reset_index()
-
 
 def calc_htf_trend(df_tf):
     if df_tf is None or len(df_tf) < 20:
@@ -161,13 +173,11 @@ def calc_htf_trend(df_tf):
     last_c = df_tf["close"].iloc[-1]
     return "UP (15m)" if last_c > ema20 else "DOWN (15m)"
 
-
 def body_cover_pct(o, c, cover_i, target_i):
     t_lo, t_hi = min(o[target_i], c[target_i]), max(o[target_i], c[target_i])
     c_lo, c_hi = min(o[cover_i], c[cover_i]), max(o[cover_i], c[cover_i])
     size = t_hi - t_lo
     return 0.0 if size <= 0 else max(0.0, min(t_hi, c_hi) - max(t_lo, c_lo)) / size
-
 
 def wick_ok(o, h, l, c, i):
     eps = 1e-9
@@ -176,9 +186,8 @@ def wick_ok(o, h, l, c, i):
     if c[i] < o[i]:
         return (c[i] - l[i]) > eps
     return (h[i] - c[i]) > eps and (c[i] - l[i]) > eps
+
 OPT_BASE_MAX_RANGE_RATIO = 0.40
-
-
 def scan_option(df, opt_sym, tok, exch, tf, asset_cat, htf_trend):
     if df is None or len(df) < 20:
         return
@@ -406,11 +415,7 @@ def scan_option(df, opt_sym, tok, exch, tf, asset_cat, htf_trend):
                 f"🛑 <b>SL:</b> <code>{sl_price}</code> | 🎯 <b>TP (1:3):</b> <code>{target_price}</code>"
             )
 
-        
-        
         idx = last_legout_idx + 1
-
-
 NIFTY_FUT_RR = 2.0
 PDHL_CONFLUENCE_PCT = 0.0035
 
@@ -672,10 +677,11 @@ def scan_nifty_fut(df, fut_sym, tok, tf, htf_trend, pdh, pdl):
                 f"🛑 <b>SL:</b> <code>{sl_price}</code> | 🎯 <b>TP (1:2):</b> <code>{target_price}</code>"
             )
 
-        
         idx = last_legout_idx + 1
+
+
 def main():
-    api = login()
+    api_holder = [login()]
     df_all = load_instruments()
     n100 = get_n100()
     today_norm = pd.Timestamp.now().normalize()
@@ -686,7 +692,7 @@ def main():
     eq_map = dict(zip(eq_df["clean"], eq_df["token"]))
 
     all_spot_tokens = [v["token"] for v in INDICES.values()] + list(eq_map.values())
-    spot_ltps = get_bulk_ltps(api, "NSE", all_spot_tokens)
+    spot_ltps = get_bulk_ltps(api_holder, "NSE", all_spot_tokens)
 
     nfo = df_all[(df_all["exch_seg"] == "NFO") & (df_all["instrumenttype"].isin(["OPTIDX", "OPTSTK"]))].copy()
     nfo["exp_dt"] = pd.to_datetime(nfo["expiry"], format="%d%b%Y", errors="coerce")
@@ -738,7 +744,7 @@ def main():
         if not fsub.empty:
             fut_tokens[cname] = str(fsub["token"].iloc[0])
 
-    mcx_spot_ltps = get_bulk_ltps(api, "MCX", list(fut_tokens.values()))
+    mcx_spot_ltps = get_bulk_ltps(api_holder, "MCX", list(fut_tokens.values()))
     mcx_opts = mcx_all[(mcx_all["instrumenttype"] == "OPTFUT") & (mcx_all["name"].isin(MCX_COMMODITIES))].copy()
     mcx_opts["strike_val"] = pd.to_numeric(mcx_opts["strike"], errors="coerce") / 100.0
 
@@ -760,11 +766,12 @@ def main():
         for _, r in picked.iterrows():
             targets.append((r["symbol"], r["token"], "MCX", "COMMODITY"))
 
-    print(f"Scanning {len(targets)} Option contracts (STOCK: 15m/30m/120m | INDEX+MCX: 3m/5m 1:5 + 15m/30m/120m)...", flush=True)
+    print(f"Scanning {len(targets)} Option contracts with 3 fast parallel workers...", flush=True)
 
-    for i, (opt_sym, tok, exch, asset_cat) in enumerate(targets, 1):
+    def process_option(item):
+        opt_sym, tok, exch, asset_cat = item
         offset_str = "9h00min" if exch == "MCX" else "9h15min"
-        d1 = candles(api, exch, tok, "ONE_MINUTE", 12)
+        d1 = candles(api_holder, exch, tok, "ONE_MINUTE", 12)
         if d1 is not None and len(d1) >= 20:
             df_15m = resamp(d1, "15min", offset_str)
             htf_trend = calc_htf_trend(df_15m)
@@ -776,9 +783,14 @@ def main():
             for rule, tf_label in tf_list:
                 df_tf = df_15m if tf_label == "15m" else resamp(d1, rule, offset_str)
                 scan_option(df_tf, opt_sym, tok, exch, tf_label, asset_cat, htf_trend)
-        time.sleep(0.25)
-        if i % 25 == 0:
-            print(f"Scanned {i}/{len(targets)} options...", flush=True)
+
+    done_opt = 0
+    with ThreadPoolExecutor(max_workers=3) as executor:
+        futures = [executor.submit(process_option, t) for t in targets]
+        for fut in as_completed(futures):
+            done_opt += 1
+            if done_opt % 25 == 0:
+                print(f"Scanned {done_opt}/{len(targets)} options...", flush=True)
 
     flush_batch()
 
@@ -786,7 +798,7 @@ def main():
         fut_sym, fut_tok = get_nifty_fut_token(df_all)
         print(f"NIFTY FUT TARGET: {fut_sym} ({fut_tok})", flush=True)
         if fut_sym and fut_tok:
-            d1_fut = candles(api, "NFO", fut_tok, "ONE_MINUTE", 12)
+            d1_fut = candles(api_holder, "NFO", fut_tok, "ONE_MINUTE", 12)
             if d1_fut is not None and len(d1_fut) >= 30:
                 pdh, pdl = prev_day_hl(d1_fut)
                 df_1h_fut = resamp(d1_fut, "1h", "9h15min")
