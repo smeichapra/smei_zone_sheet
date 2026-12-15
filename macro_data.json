@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-14 18:17 UTC",
+  "updated_at": "2026-12-15 04:02 UTC",
   "econ_cards": [
     {
       "id": "cpi",
@@ -113,8 +113,8 @@
       "ticker": "%5ETNX",
       "unit": "%",
       "desc": "Global cost of money. Falling yields boost IT & FII inflows into India.",
-      "val": 4.85,
-      "chg": -0.61,
+      "val": 4.86,
+      "chg": -0.41,
       "dates": [
         "24 Nov",
         "25 Nov",
@@ -145,7 +145,7 @@
         4.94,
         4.93,
         4.88,
-        4.85
+        4.86
       ]
     },
     {
@@ -154,10 +154,9 @@
       "ticker": "DX-Y.NYB",
       "unit": "",
       "desc": "Dollar strength vs major currencies. Weak DXY supports Nifty & Rupee.",
-      "val": 105.93,
-      "chg": 0.4,
+      "val": 105.96,
+      "chg": 0.04,
       "dates": [
-        "24 Nov",
         "25 Nov",
         "27 Nov",
         "30 Nov",
@@ -170,10 +169,10 @@
         "09 Dec",
         "10 Dec",
         "11 Dec",
-        "14 Dec"
+        "14 Dec",
+        "15 Dec"
       ],
       "history": [
-        103.81,
         103.67,
         104.01,
         104.39,
@@ -186,7 +185,8 @@
         104.65,
         105.67,
         105.51,
-        105.93
+        105.92,
+        105.96
       ]
     },
     {
@@ -195,10 +195,9 @@
       "ticker": "INR%3DX",
       "unit": "\u20b9",
       "desc": "Rupee value. Rising USD/INR helps IT/Pharma exporters, hurts importers.",
-      "val": 92.17,
-      "chg": -0.63,
+      "val": 91.97,
+      "chg": -0.44,
       "dates": [
-        "25 Nov",
         "26 Nov",
         "27 Nov",
         "30 Nov",
@@ -211,10 +210,10 @@
         "09 Dec",
         "10 Dec",
         "11 Dec",
-        "14 Dec"
+        "14 Dec",
+        "15 Dec"
       ],
       "history": [
-        92.81,
         92.24,
         92.45,
         92.99,
@@ -227,7 +226,8 @@
         92.54,
         92.5,
         92.75,
-        92.17
+        92.38,
+        91.97
       ]
     },
     {
@@ -236,10 +236,9 @@
       "ticker": "BZ%3DF",
       "unit": "$",
       "desc": "Inflation driver for India. Below $78 is bullish for Paints, Aviation & OMCs.",
-      "val": 84.95,
-      "chg": 0.21,
+      "val": 84.58,
+      "chg": -0.24,
       "dates": [
-        "24 Nov",
         "25 Nov",
         "27 Nov",
         "30 Nov",
@@ -252,10 +251,10 @@
         "09 Dec",
         "10 Dec",
         "11 Dec",
-        "14 Dec"
+        "14 Dec",
+        "15 Dec"
       ],
       "history": [
-        91.4,
         94.61,
         95.44,
         95.66,
@@ -268,7 +267,8 @@
         89.7,
         90.18,
         84.77,
-        84.95
+        84.78,
+        84.58
       ]
     },
     {
@@ -277,10 +277,9 @@
       "ticker": "GC%3DF",
       "unit": "$",
       "desc": "Safe-haven asset. Rises during rate-cut cycles or geopolitical fear.",
-      "val": 3683.8,
-      "chg": -1.6,
+      "val": 3713.3,
+      "chg": 0.64,
       "dates": [
-        "24 Nov",
         "25 Nov",
         "27 Nov",
         "30 Nov",
@@ -293,10 +292,10 @@
         "09 Dec",
         "10 Dec",
         "11 Dec",
-        "14 Dec"
+        "14 Dec",
+        "15 Dec"
       ],
       "history": [
-        3561.9,
         3535.8,
         3639.6,
         3665.8,
@@ -309,7 +308,8 @@
         3801.8,
         3745.8,
         3743.7,
-        3683.8
+        3689.6,
+        3713.3
       ]
     },
     {
@@ -318,10 +318,9 @@
       "ticker": "%5EINDIAVIX",
       "unit": "",
       "desc": "Market fear gauge. Above 15 favors option buyers & 1:3 zone breakouts.",
-      "val": 14.97,
-      "chg": 0.81,
+      "val": 14.73,
+      "chg": -1.6,
       "dates": [
-        "25 Nov",
         "26 Nov",
         "27 Nov",
         "30 Nov",
@@ -334,10 +333,10 @@
         "09 Dec",
         "10 Dec",
         "11 Dec",
-        "14 Dec"
+        "14 Dec",
+        "15 Dec"
       ],
       "history": [
-        17.67,
         16.84,
         16.55,
         16.16,
@@ -350,7 +349,8 @@
         14.45,
         14.52,
         14.85,
-        14.97
+        14.97,
+        14.73
       ]
     },
     {
@@ -359,10 +359,9 @@
       "ticker": "%5ENSEI",
       "unit": "",
       "desc": "Indian benchmark index reacting to global liquidity and domestic flows.",
-      "val": 25931.5,
-      "chg": 0.04,
+      "val": 25939.45,
+      "chg": 0.03,
       "dates": [
-        "25 Nov",
         "26 Nov",
         "27 Nov",
         "30 Nov",
@@ -375,10 +374,10 @@
         "09 Dec",
         "10 Dec",
         "11 Dec",
-        "14 Dec"
+        "14 Dec",
+        "15 Dec"
       ],
       "history": [
-        25819.25,
         25884.5,
         25607.2,
         26150.55,
@@ -391,7 +390,8 @@
         25963.35,
         25719.45,
         25921.8,
-        25931.5
+        25931.5,
+        25939.45
       ]
     },
     {
@@ -400,8 +400,8 @@
       "ticker": "%5EIXIC",
       "unit": "",
       "desc": "US Tech benchmark. Strongest direct correlation with Indian IT stocks.",
-      "val": 23461.23,
-      "chg": -0.54,
+      "val": 23308.75,
+      "chg": -1.18,
       "dates": [
         "24 Nov",
         "25 Nov",
@@ -432,7 +432,7 @@
         24063.38,
         23334.34,
         23587.96,
-        23461.23
+        23308.75
       ]
     }
   ],
@@ -466,7 +466,7 @@
       "country": "USD",
       "impact": "High",
       "title": "PPI m/m",
-      "forecast": "-0.2%",
+      "forecast": "-0.1%",
       "previous": "0.3%"
     },
     {
@@ -482,7 +482,7 @@
       "country": "EUR",
       "impact": "Medium",
       "title": "French Flash Manufacturing PMI",
-      "forecast": "48.0",
+      "forecast": "47.9",
       "previous": "47.9"
     },
     {
@@ -506,7 +506,7 @@
       "country": "EUR",
       "impact": "Medium",
       "title": "German Flash Services PMI",
-      "forecast": "54.7",
+      "forecast": "54.6",
       "previous": "54.0"
     },
     {
@@ -562,7 +562,7 @@
       "country": "GBP",
       "impact": "High",
       "title": "MPC Official Bank Rate Votes",
-      "forecast": "6-0-3",
+      "forecast": "5-0-4",
       "previous": "9-0-0"
     },
     {
@@ -594,7 +594,7 @@
       "country": "USD",
       "impact": "Medium",
       "title": "Philly Fed Manufacturing Index",
-      "forecast": "11.8",
+      "forecast": "12.3",
       "previous": "6.3"
     },
     {
@@ -634,7 +634,7 @@
       "country": "GBP",
       "impact": "Medium",
       "title": "Retail Sales m/m",
-      "forecast": "-0.2%",
+      "forecast": "-0.3%",
       "previous": "0.7%"
     },
     {
