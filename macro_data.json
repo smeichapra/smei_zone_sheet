@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-16 13:29 UTC",
+  "updated_at": "2026-12-17 03:09 UTC",
   "econ_cards": [
     {
       "id": "cpi",
@@ -113,10 +113,9 @@
       "ticker": "%5ETNX",
       "unit": "%",
       "desc": "Global cost of money. Falling yields boost IT & FII inflows into India.",
-      "val": 4.84,
-      "chg": -0.41,
+      "val": 4.89,
+      "chg": 1.03,
       "dates": [
-        "25 Nov",
         "27 Nov",
         "30 Nov",
         "01 Dec",
@@ -129,10 +128,10 @@
         "10 Dec",
         "11 Dec",
         "14 Dec",
-        "15 Dec"
+        "15 Dec",
+        "16 Dec"
       ],
       "history": [
-        4.85,
         4.94,
         4.92,
         5.05,
@@ -145,7 +144,8 @@
         4.93,
         4.88,
         4.86,
-        4.84
+        4.84,
+        4.89
       ]
     },
     {
@@ -154,10 +154,9 @@
       "ticker": "DX-Y.NYB",
       "unit": "",
       "desc": "Dollar strength vs major currencies. Weak DXY supports Nifty & Rupee.",
-      "val": 106.31,
-      "chg": 0.56,
+      "val": 106.48,
+      "chg": -0.13,
       "dates": [
-        "27 Nov",
         "30 Nov",
         "01 Dec",
         "02 Dec",
@@ -170,10 +169,10 @@
         "11 Dec",
         "14 Dec",
         "15 Dec",
-        "16 Dec"
+        "16 Dec",
+        "17 Dec"
       ],
       "history": [
-        104.01,
         104.39,
         104.72,
         104.84,
@@ -186,7 +185,8 @@
         105.51,
         105.92,
         105.72,
-        106.31
+        106.62,
+        106.48
       ]
     },
     {
@@ -196,9 +196,8 @@
       "unit": "\u20b9",
       "desc": "Rupee value. Rising USD/INR helps IT/Pharma exporters, hurts importers.",
       "val": 92.08,
-      "chg": -0.11,
+      "chg": 0.08,
       "dates": [
-        "27 Nov",
         "30 Nov",
         "01 Dec",
         "02 Dec",
@@ -211,10 +210,10 @@
         "11 Dec",
         "14 Dec",
         "15 Dec",
-        "16 Dec"
+        "16 Dec",
+        "17 Dec"
       ],
       "history": [
-        92.45,
         92.99,
         92.27,
         92.53,
@@ -227,6 +226,7 @@
         92.75,
         92.38,
         92.18,
+        92.01,
         92.08
       ]
     },
@@ -236,10 +236,9 @@
       "ticker": "BZ%3DF",
       "unit": "$",
       "desc": "Inflation driver for India. Below $78 is bullish for Paints, Aviation & OMCs.",
-      "val": 84.17,
-      "chg": 1.2,
+      "val": 85.99,
+      "chg": -0.22,
       "dates": [
-        "27 Nov",
         "30 Nov",
         "01 Dec",
         "02 Dec",
@@ -252,10 +251,10 @@
         "11 Dec",
         "14 Dec",
         "15 Dec",
-        "16 Dec"
+        "16 Dec",
+        "17 Dec"
       ],
       "history": [
-        95.44,
         95.66,
         94.79,
         95.33,
@@ -268,7 +267,8 @@
         84.77,
         84.78,
         83.17,
-        84.17
+        86.18,
+        85.99
       ]
     },
     {
@@ -277,10 +277,9 @@
       "ticker": "GC%3DF",
       "unit": "$",
       "desc": "Safe-haven asset. Rises during rate-cut cycles or geopolitical fear.",
-      "val": 3659.8,
-      "chg": -2.09,
+      "val": 3694.6,
+      "chg": 1.53,
       "dates": [
-        "27 Nov",
         "30 Nov",
         "01 Dec",
         "02 Dec",
@@ -293,10 +292,10 @@
         "11 Dec",
         "14 Dec",
         "15 Dec",
-        "16 Dec"
+        "16 Dec",
+        "17 Dec"
       ],
       "history": [
-        3639.6,
         3665.8,
         3627.7,
         3679.5,
@@ -309,7 +308,8 @@
         3743.7,
         3689.6,
         3738.1,
-        3659.8
+        3638.8,
+        3694.6
       ]
     },
     {
@@ -400,10 +400,9 @@
       "ticker": "%5EIXIC",
       "unit": "",
       "desc": "US Tech benchmark. Strongest direct correlation with Indian IT stocks.",
-      "val": 23106.43,
-      "chg": -0.87,
+      "val": 23448.5,
+      "chg": 1.48,
       "dates": [
-        "25 Nov",
         "27 Nov",
         "30 Nov",
         "01 Dec",
@@ -416,10 +415,10 @@
         "10 Dec",
         "11 Dec",
         "14 Dec",
-        "15 Dec"
+        "15 Dec",
+        "16 Dec"
       ],
       "history": [
-        23585.8,
         24129.5,
         24479.21,
         24800.05,
@@ -432,7 +431,8 @@
         23334.34,
         23587.96,
         23308.75,
-        23106.43
+        23106.43,
+        23448.5
       ]
     }
   ],
