@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-18 03:11 UTC",
+  "updated_at": "2026-12-18 13:24 UTC",
   "econ_cards": [
     {
       "id": "cpi",
@@ -154,8 +154,8 @@
       "ticker": "DX-Y.NYB",
       "unit": "",
       "desc": "Dollar strength vs major currencies. Weak DXY supports Nifty & Rupee.",
-      "val": 105.98,
-      "chg": -0.07,
+      "val": 106.14,
+      "chg": 0.08,
       "dates": [
         "01 Dec",
         "02 Dec",
@@ -186,7 +186,7 @@
         105.72,
         106.62,
         106.05,
-        105.98
+        106.14
       ]
     },
     {
@@ -195,8 +195,8 @@
       "ticker": "INR%3DX",
       "unit": "\u20b9",
       "desc": "Rupee value. Rising USD/INR helps IT/Pharma exporters, hurts importers.",
-      "val": 92.19,
-      "chg": 0.1,
+      "val": 92.31,
+      "chg": 0.23,
       "dates": [
         "01 Dec",
         "02 Dec",
@@ -227,7 +227,7 @@
         92.18,
         92.01,
         92.1,
-        92.19
+        92.31
       ]
     },
     {
@@ -236,8 +236,8 @@
       "ticker": "BZ%3DF",
       "unit": "$",
       "desc": "Inflation driver for India. Below $78 is bullish for Paints, Aviation & OMCs.",
-      "val": 87.64,
-      "chg": -2.25,
+      "val": 87.35,
+      "chg": -2.58,
       "dates": [
         "01 Dec",
         "02 Dec",
@@ -268,7 +268,7 @@
         83.17,
         86.18,
         89.66,
-        87.64
+        87.35
       ]
     },
     {
@@ -277,8 +277,8 @@
       "ticker": "GC%3DF",
       "unit": "$",
       "desc": "Safe-haven asset. Rises during rate-cut cycles or geopolitical fear.",
-      "val": 3696.8,
-      "chg": -1.01,
+      "val": 3674.2,
+      "chg": -1.62,
       "dates": [
         "01 Dec",
         "02 Dec",
@@ -309,7 +309,7 @@
         3738.1,
         3638.8,
         3734.6,
-        3696.8
+        3674.2
       ]
     },
     {
@@ -318,51 +318,9 @@
       "ticker": "%5EINDIAVIX",
       "unit": "",
       "desc": "Market fear gauge. Above 15 favors option buyers & 1:3 zone breakouts.",
-      "val": 14.58,
-      "chg": 2.32,
+      "val": 13.39,
+      "chg": -5.44,
       "dates": [
-        "27 Nov",
-        "30 Nov",
-        "01 Dec",
-        "02 Dec",
-        "03 Dec",
-        "04 Dec",
-        "07 Dec",
-        "08 Dec",
-        "09 Dec",
-        "10 Dec",
-        "11 Dec",
-        "14 Dec",
-        "15 Dec",
-        "16 Dec"
-      ],
-      "history": [
-        16.55,
-        16.16,
-        15.77,
-        16.1,
-        15.31,
-        15.06,
-        14.96,
-        14.43,
-        14.45,
-        14.52,
-        14.85,
-        14.97,
-        14.25,
-        14.58
-      ]
-    },
-    {
-      "id": "nifty",
-      "name": "Nifty 50 Benchmark",
-      "ticker": "%5ENSEI",
-      "unit": "",
-      "desc": "Indian benchmark index reacting to global liquidity and domestic flows.",
-      "val": 25660.25,
-      "chg": -0.03,
-      "dates": [
-        "30 Nov",
         "01 Dec",
         "02 Dec",
         "03 Dec",
@@ -375,10 +333,51 @@
         "14 Dec",
         "15 Dec",
         "16 Dec",
-        "17 Dec"
+        "17 Dec",
+        "18 Dec"
       ],
       "history": [
-        26150.55,
+        15.77,
+        16.1,
+        15.31,
+        15.06,
+        14.96,
+        14.43,
+        14.45,
+        14.52,
+        14.85,
+        14.97,
+        14.25,
+        14.58,
+        14.16,
+        13.39
+      ]
+    },
+    {
+      "id": "nifty",
+      "name": "Nifty 50 Benchmark",
+      "ticker": "%5ENSEI",
+      "unit": "",
+      "desc": "Indian benchmark index reacting to global liquidity and domestic flows.",
+      "val": 25728.55,
+      "chg": 0.27,
+      "dates": [
+        "01 Dec",
+        "02 Dec",
+        "03 Dec",
+        "04 Dec",
+        "07 Dec",
+        "08 Dec",
+        "09 Dec",
+        "10 Dec",
+        "11 Dec",
+        "14 Dec",
+        "15 Dec",
+        "16 Dec",
+        "17 Dec",
+        "18 Dec"
+      ],
+      "history": [
         25893.25,
         25670.0,
         25648.5,
@@ -391,7 +390,8 @@
         25931.5,
         25900.6,
         25666.7,
-        25660.25
+        25660.25,
+        25728.55
       ]
     },
     {
