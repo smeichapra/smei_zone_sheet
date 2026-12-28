@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-25 18:55 UTC",
+  "updated_at": "2026-12-28 10:03 UTC",
   "econ_cards": [
     {
       "id": "cpi",
@@ -154,49 +154,8 @@
       "ticker": "DX-Y.NYB",
       "unit": "",
       "desc": "Dollar strength vs major currencies. Weak DXY supports Nifty & Rupee.",
-      "val": 106.06,
-      "chg": -0.29,
-      "dates": [
-        "07 Dec",
-        "08 Dec",
-        "09 Dec",
-        "10 Dec",
-        "11 Dec",
-        "14 Dec",
-        "15 Dec",
-        "16 Dec",
-        "17 Dec",
-        "18 Dec",
-        "21 Dec",
-        "22 Dec",
-        "23 Dec",
-        "24 Dec"
-      ],
-      "history": [
-        104.64,
-        104.74,
-        104.65,
-        105.67,
-        105.51,
-        105.92,
-        105.72,
-        106.62,
-        106.05,
-        106.29,
-        106.16,
-        106.11,
-        106.37,
-        106.06
-      ]
-    },
-    {
-      "id": "usdinr",
-      "name": "USD / INR Exchange",
-      "ticker": "INR%3DX",
-      "unit": "\u20b9",
-      "desc": "Rupee value. Rising USD/INR helps IT/Pharma exporters, hurts importers.",
-      "val": 92.93,
-      "chg": 0.09,
+      "val": 106.36,
+      "chg": 0.28,
       "dates": [
         "08 Dec",
         "09 Dec",
@@ -211,7 +170,48 @@
         "22 Dec",
         "23 Dec",
         "24 Dec",
-        "25 Dec"
+        "28 Dec"
+      ],
+      "history": [
+        104.74,
+        104.65,
+        105.67,
+        105.51,
+        105.92,
+        105.72,
+        106.62,
+        106.05,
+        106.29,
+        106.16,
+        106.11,
+        106.37,
+        106.06,
+        106.36
+      ]
+    },
+    {
+      "id": "usdinr",
+      "name": "USD / INR Exchange",
+      "ticker": "INR%3DX",
+      "unit": "\u20b9",
+      "desc": "Rupee value. Rising USD/INR helps IT/Pharma exporters, hurts importers.",
+      "val": 93.49,
+      "chg": 0.69,
+      "dates": [
+        "08 Dec",
+        "09 Dec",
+        "10 Dec",
+        "11 Dec",
+        "14 Dec",
+        "15 Dec",
+        "16 Dec",
+        "17 Dec",
+        "18 Dec",
+        "21 Dec",
+        "22 Dec",
+        "23 Dec",
+        "24 Dec",
+        "28 Dec"
       ],
       "history": [
         92.73,
@@ -227,7 +227,7 @@
         92.38,
         92.75,
         92.85,
-        92.93
+        93.49
       ]
     },
     {
@@ -236,10 +236,9 @@
       "ticker": "BZ%3DF",
       "unit": "$",
       "desc": "Inflation driver for India. Below $78 is bullish for Paints, Aviation & OMCs.",
-      "val": 90.8,
-      "chg": 0.17,
+      "val": 88.62,
+      "chg": -2.4,
       "dates": [
-        "07 Dec",
         "08 Dec",
         "09 Dec",
         "10 Dec",
@@ -252,10 +251,10 @@
         "21 Dec",
         "22 Dec",
         "23 Dec",
-        "24 Dec"
+        "24 Dec",
+        "28 Dec"
       ],
       "history": [
-        89.89,
         90.75,
         89.7,
         90.18,
@@ -268,7 +267,8 @@
         90.61,
         93.9,
         90.65,
-        90.8
+        90.8,
+        88.62
       ]
     },
     {
@@ -277,10 +277,9 @@
       "ticker": "GC%3DF",
       "unit": "$",
       "desc": "Safe-haven asset. Rises during rate-cut cycles or geopolitical fear.",
-      "val": 3646.7,
-      "chg": 0.78,
+      "val": 3616.3,
+      "chg": -0.83,
       "dates": [
-        "07 Dec",
         "08 Dec",
         "09 Dec",
         "10 Dec",
@@ -293,10 +292,10 @@
         "21 Dec",
         "22 Dec",
         "23 Dec",
-        "24 Dec"
+        "24 Dec",
+        "28 Dec"
       ],
       "history": [
-        3784.8,
         3797.1,
         3801.8,
         3745.8,
@@ -309,7 +308,8 @@
         3635.9,
         3607.3,
         3618.6,
-        3646.7
+        3646.7,
+        3616.3
       ]
     },
     {
@@ -318,10 +318,9 @@
       "ticker": "%5EINDIAVIX",
       "unit": "",
       "desc": "Market fear gauge. Above 15 favors option buyers & 1:3 zone breakouts.",
-      "val": 12.66,
-      "chg": -3.14,
+      "val": 12.97,
+      "chg": 2.45,
       "dates": [
-        "07 Dec",
         "08 Dec",
         "09 Dec",
         "10 Dec",
@@ -334,10 +333,10 @@
         "21 Dec",
         "22 Dec",
         "23 Dec",
-        "24 Dec"
+        "24 Dec",
+        "28 Dec"
       ],
       "history": [
-        14.96,
         14.43,
         14.45,
         14.52,
@@ -350,7 +349,8 @@
         13.62,
         13.38,
         13.07,
-        12.66
+        12.66,
+        12.97
       ]
     },
     {
@@ -359,10 +359,9 @@
       "ticker": "%5ENSEI",
       "unit": "",
       "desc": "Indian benchmark index reacting to global liquidity and domestic flows.",
-      "val": 25280.4,
-      "chg": -0.96,
+      "val": 25352.0,
+      "chg": 0.28,
       "dates": [
-        "07 Dec",
         "08 Dec",
         "09 Dec",
         "10 Dec",
@@ -375,10 +374,10 @@
         "21 Dec",
         "22 Dec",
         "23 Dec",
-        "24 Dec"
+        "24 Dec",
+        "28 Dec"
       ],
       "history": [
-        25921.2,
         25935.35,
         25963.35,
         25719.45,
@@ -391,7 +390,8 @@
         25562.55,
         25465.2,
         25526.0,
-        25280.4
+        25280.4,
+        25352.0
       ]
     },
     {
@@ -438,52 +438,12 @@
   ],
   "calendar": [
     {
-      "date": "2026-12-22",
-      "country": "USD",
-      "impact": "Medium",
-      "title": "CB Consumer Confidence",
-      "forecast": "101.6",
-      "previous": "103.3"
-    },
-    {
-      "date": "2026-12-23",
+      "date": "2026-12-30",
       "country": "USD",
       "impact": "High",
-      "title": "Core PCE Price Index m/m",
-      "forecast": "0.2%",
-      "previous": "0.3%"
-    },
-    {
-      "date": "2026-12-23",
-      "country": "USD",
-      "impact": "High",
-      "title": "Final GDP q/q",
-      "forecast": "4.3%",
-      "previous": "4.3%"
-    },
-    {
-      "date": "2026-12-23",
-      "country": "USD",
-      "impact": "Medium",
-      "title": "Final GDP Price Index q/q",
-      "forecast": "1.9%",
-      "previous": "1.9%"
-    },
-    {
-      "date": "2026-12-23",
-      "country": "JPY",
-      "impact": "High",
-      "title": "BOJ Gov Ueda Speaks",
+      "title": "FOMC Meeting Minutes",
       "forecast": "-",
       "previous": "-"
-    },
-    {
-      "date": "2026-12-24",
-      "country": "JPY",
-      "impact": "Medium",
-      "title": "Tokyo Core CPI y/y",
-      "forecast": "3.2%",
-      "previous": "2.9%"
     }
   ]
 }
