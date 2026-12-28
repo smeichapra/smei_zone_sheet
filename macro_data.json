@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-28 10:03 UTC",
+  "updated_at": "2026-12-28 22:51 UTC",
   "econ_cards": [
     {
       "id": "cpi",
@@ -113,10 +113,9 @@
       "ticker": "%5ETNX",
       "unit": "%",
       "desc": "Global cost of money. Falling yields boost IT & FII inflows into India.",
-      "val": 5.03,
-      "chg": 0.0,
+      "val": 5.04,
+      "chg": 0.2,
       "dates": [
-        "07 Dec",
         "08 Dec",
         "09 Dec",
         "10 Dec",
@@ -129,10 +128,10 @@
         "21 Dec",
         "22 Dec",
         "23 Dec",
-        "24 Dec"
+        "24 Dec",
+        "28 Dec"
       ],
       "history": [
-        5.0,
         5.0,
         4.94,
         4.93,
@@ -145,7 +144,8 @@
         5.01,
         5.01,
         5.03,
-        5.03
+        5.03,
+        5.04
       ]
     },
     {
@@ -154,8 +154,8 @@
       "ticker": "DX-Y.NYB",
       "unit": "",
       "desc": "Dollar strength vs major currencies. Weak DXY supports Nifty & Rupee.",
-      "val": 106.36,
-      "chg": 0.28,
+      "val": 106.41,
+      "chg": 0.33,
       "dates": [
         "08 Dec",
         "09 Dec",
@@ -186,7 +186,7 @@
         106.11,
         106.37,
         106.06,
-        106.36
+        106.41
       ]
     },
     {
@@ -195,8 +195,8 @@
       "ticker": "INR%3DX",
       "unit": "\u20b9",
       "desc": "Rupee value. Rising USD/INR helps IT/Pharma exporters, hurts importers.",
-      "val": 93.49,
-      "chg": 0.69,
+      "val": 93.48,
+      "chg": 0.68,
       "dates": [
         "08 Dec",
         "09 Dec",
@@ -227,7 +227,7 @@
         92.38,
         92.75,
         92.85,
-        93.49
+        93.48
       ]
     },
     {
@@ -236,8 +236,8 @@
       "ticker": "BZ%3DF",
       "unit": "$",
       "desc": "Inflation driver for India. Below $78 is bullish for Paints, Aviation & OMCs.",
-      "val": 88.62,
-      "chg": -2.4,
+      "val": 88.07,
+      "chg": -3.01,
       "dates": [
         "08 Dec",
         "09 Dec",
@@ -268,7 +268,7 @@
         93.9,
         90.65,
         90.8,
-        88.62
+        88.07
       ]
     },
     {
@@ -277,8 +277,8 @@
       "ticker": "GC%3DF",
       "unit": "$",
       "desc": "Safe-haven asset. Rises during rate-cut cycles or geopolitical fear.",
-      "val": 3616.3,
-      "chg": -0.83,
+      "val": 3607.0,
+      "chg": -1.09,
       "dates": [
         "08 Dec",
         "09 Dec",
@@ -309,7 +309,7 @@
         3607.3,
         3618.6,
         3646.7,
-        3616.3
+        3607.0
       ]
     },
     {
@@ -318,90 +318,8 @@
       "ticker": "%5EINDIAVIX",
       "unit": "",
       "desc": "Market fear gauge. Above 15 favors option buyers & 1:3 zone breakouts.",
-      "val": 12.97,
-      "chg": 2.45,
-      "dates": [
-        "08 Dec",
-        "09 Dec",
-        "10 Dec",
-        "11 Dec",
-        "14 Dec",
-        "15 Dec",
-        "16 Dec",
-        "17 Dec",
-        "18 Dec",
-        "21 Dec",
-        "22 Dec",
-        "23 Dec",
-        "24 Dec",
-        "28 Dec"
-      ],
-      "history": [
-        14.43,
-        14.45,
-        14.52,
-        14.85,
-        14.97,
-        14.25,
-        14.58,
-        14.16,
-        13.39,
-        13.62,
-        13.38,
-        13.07,
-        12.66,
-        12.97
-      ]
-    },
-    {
-      "id": "nifty",
-      "name": "Nifty 50 Benchmark",
-      "ticker": "%5ENSEI",
-      "unit": "",
-      "desc": "Indian benchmark index reacting to global liquidity and domestic flows.",
-      "val": 25352.0,
-      "chg": 0.28,
-      "dates": [
-        "08 Dec",
-        "09 Dec",
-        "10 Dec",
-        "11 Dec",
-        "14 Dec",
-        "15 Dec",
-        "16 Dec",
-        "17 Dec",
-        "18 Dec",
-        "21 Dec",
-        "22 Dec",
-        "23 Dec",
-        "24 Dec",
-        "28 Dec"
-      ],
-      "history": [
-        25935.35,
-        25963.35,
-        25719.45,
-        25921.8,
-        25931.5,
-        25900.6,
-        25666.7,
-        25660.25,
-        25728.55,
-        25562.55,
-        25465.2,
-        25526.0,
-        25280.4,
-        25352.0
-      ]
-    },
-    {
-      "id": "nasdaq",
-      "name": "NASDAQ Composite",
-      "ticker": "%5EIXIC",
-      "unit": "",
-      "desc": "US Tech benchmark. Strongest direct correlation with Indian IT stocks.",
-      "val": 25187.15,
-      "chg": 0.63,
+      "val": 12.66,
+      "chg": -3.14,
       "dates": [
         "07 Dec",
         "08 Dec",
@@ -419,7 +337,88 @@
         "24 Dec"
       ],
       "history": [
-        23826.04,
+        14.96,
+        14.43,
+        14.45,
+        14.52,
+        14.85,
+        14.97,
+        14.25,
+        14.58,
+        14.16,
+        13.39,
+        13.62,
+        13.38,
+        13.07,
+        12.66
+      ]
+    },
+    {
+      "id": "nifty",
+      "name": "Nifty 50 Benchmark",
+      "ticker": "%5ENSEI",
+      "unit": "",
+      "desc": "Indian benchmark index reacting to global liquidity and domestic flows.",
+      "val": 25280.4,
+      "chg": -0.96,
+      "dates": [
+        "07 Dec",
+        "08 Dec",
+        "09 Dec",
+        "10 Dec",
+        "11 Dec",
+        "14 Dec",
+        "15 Dec",
+        "16 Dec",
+        "17 Dec",
+        "18 Dec",
+        "21 Dec",
+        "22 Dec",
+        "23 Dec",
+        "24 Dec"
+      ],
+      "history": [
+        25921.2,
+        25935.35,
+        25963.35,
+        25719.45,
+        25921.8,
+        25931.5,
+        25900.6,
+        25666.7,
+        25660.25,
+        25728.55,
+        25562.55,
+        25465.2,
+        25526.0,
+        25280.4
+      ]
+    },
+    {
+      "id": "nasdaq",
+      "name": "NASDAQ Composite",
+      "ticker": "%5EIXIC",
+      "unit": "",
+      "desc": "US Tech benchmark. Strongest direct correlation with Indian IT stocks.",
+      "val": 25090.63,
+      "chg": -0.38,
+      "dates": [
+        "08 Dec",
+        "09 Dec",
+        "10 Dec",
+        "11 Dec",
+        "14 Dec",
+        "15 Dec",
+        "16 Dec",
+        "17 Dec",
+        "18 Dec",
+        "21 Dec",
+        "22 Dec",
+        "23 Dec",
+        "24 Dec",
+        "28 Dec"
+      ],
+      "history": [
         24026.11,
         24063.38,
         23334.34,
@@ -432,11 +431,20 @@
         25017.28,
         24745.98,
         25028.96,
-        25187.15
+        25187.15,
+        25090.63
       ]
     }
   ],
   "calendar": [
+    {
+      "date": "2026-12-28",
+      "country": "USD",
+      "impact": "Medium",
+      "title": "President Trump Speaks",
+      "forecast": "-",
+      "previous": "-"
+    },
     {
       "date": "2026-12-30",
       "country": "USD",
