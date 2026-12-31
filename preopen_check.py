@@ -21,10 +21,12 @@ HEADERS = {
 
 
 def get_open_zones():
-    """Fetch PENDING / ENTERED zones from the Dashboard sheet."""
+    """Fetch PENDING / ENTERED zones from the Dashboard sheet safely."""
     try:
         r = requests.get(HOOK, params={"secret_key": SKEY, "action": "open"}, timeout=60)
-        return r.json().get("records", [])
+        r.raise_for_status()
+        payload = r.json()
+        return payload.get("records", []) if isinstance(payload, dict) else []
     except Exception as e:
         print(f"Failed to fetch zones from sheet: {e}", flush=True)
         return []
@@ -126,8 +128,13 @@ def main():
         })
         print(f"{sym} [{rec['time_frame']}] {rec['zone_type']} | Pre-Open: {iep} | {sig}", flush=True)
 
+    if not rows:
+        print("No pre-open signals matched; skipping sheet POST.", flush=True)
+        return
+
     try:
         r = requests.post(HOOK, json={"secret_key": SKEY, "action": "preopen", "rows": rows}, timeout=60)
+        r.raise_for_status()
         print(f"Sheet response: {r.text}", flush=True)
     except Exception as e:
         print(f"Sheet send error: {e}", flush=True)
