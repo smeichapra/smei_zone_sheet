@@ -121,18 +121,23 @@ def load_instruments():
             print(f"ScripMaster warning: {e}", flush=True)
     raise Exception("Could not load Angel ScripMaster")
 
+# Fetch bulk LTPs safely with the shared API lock
 def get_bulk_ltps(api_holder, exch, token_list):
     ltps = dict()
     for i in range(0, len(token_list), 40):
         chunk = token_list[i:i + 40]
         try:
-            res = api_holder[0].getMarketData("LTP", {exch: chunk})
+            with API_LOCK:
+                elapsed = time.time() - LAST_API_CALL[0]
+                if elapsed < 0.36:
+                    time.sleep(0.36 - elapsed)
+                LAST_API_CALL[0] = time.time()
+                res = api_holder[0].getMarketData("LTP", {exch: chunk})
             if res and res.get("status") and res.get("data"):
                 for item in res["data"].get("fetched", list()):
                     ltps[str(item["symbolToken"])] = float(item["ltp"])
         except Exception as e:
             print(f"{exch} LTP fetch warning: {e}", flush=True)
-        time.sleep(0.36)
     return ltps
 
 def candles(api_holder, exch, tok, iv, days):
