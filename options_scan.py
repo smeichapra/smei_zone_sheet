@@ -27,16 +27,23 @@ LOGIN_LOCK = threading.Lock()
 API_LOCK = threading.Lock()
 LAST_API_CALL = [0.0]
 
+# Safely send queued option items and restore them if the request fails
 def flush_batch():
     global BATCH_ITEMS
-    if not BATCH_ITEMS:
-        return
+    with QUEUE_LOCK:
+        if not BATCH_ITEMS:
+            return
+        batch_to_send = BATCH_ITEMS
+        BATCH_ITEMS = []
+
     try:
-        r = requests.post(HOOK, json={"secret_key": SKEY, "batch": BATCH_ITEMS}, timeout=45)
-        print(f"Options Batch Response ({len(BATCH_ITEMS)} items): {r.text}", flush=True)
+        r = requests.post(HOOK, json={"secret_key": SKEY, "batch": batch_to_send}, timeout=45)
+        r.raise_for_status()
+        print(f"Options Batch Response ({len(batch_to_send)} items): {r.text}", flush=True)
     except Exception as e:
         print(f"Sheet Send Error: {e}", flush=True)
-    BATCH_ITEMS = list()
+        with QUEUE_LOCK:
+            BATCH_ITEMS = batch_to_send + BATCH_ITEMS
 
 TG_TOKEN = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
 TG_CHAT = (os.environ.get("TELEGRAM_CHAT_ID") or "").strip()
