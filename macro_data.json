@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-31 20:04 UTC",
+  "updated_at": "2027-01-01 09:59 UTC",
   "econ_cards": [
     {
       "id": "cpi",
@@ -195,10 +195,9 @@
       "ticker": "INR%3DX",
       "unit": "\u20b9",
       "desc": "Rupee value. Rising USD/INR helps IT/Pharma exporters, hurts importers.",
-      "val": 93.58,
-      "chg": 0.01,
+      "val": 93.56,
+      "chg": -0.13,
       "dates": [
-        "11 Dec",
         "14 Dec",
         "15 Dec",
         "16 Dec",
@@ -211,10 +210,10 @@
         "28 Dec",
         "29 Dec",
         "30 Dec",
-        "31 Dec"
+        "31 Dec",
+        "01 Jan"
       ],
       "history": [
-        92.75,
         92.38,
         92.18,
         92.01,
@@ -227,7 +226,8 @@
         92.84,
         93.5,
         93.57,
-        93.58
+        93.68,
+        93.56
       ]
     },
     {
@@ -236,8 +236,8 @@
       "ticker": "BZ%3DF",
       "unit": "$",
       "desc": "Inflation driver for India. Below $78 is bullish for Paints, Aviation & OMCs.",
-      "val": 90.25,
-      "chg": 3.7,
+      "val": 90.33,
+      "chg": 3.79,
       "dates": [
         "11 Dec",
         "14 Dec",
@@ -268,7 +268,7 @@
         90.15,
         89.37,
         87.03,
-        90.25
+        90.33
       ]
     },
     {
@@ -277,8 +277,8 @@
       "ticker": "GC%3DF",
       "unit": "$",
       "desc": "Safe-haven asset. Rises during rate-cut cycles or geopolitical fear.",
-      "val": 3590.3,
-      "chg": 1.6,
+      "val": 3596.7,
+      "chg": 1.79,
       "dates": [
         "11 Dec",
         "14 Dec",
@@ -309,7 +309,7 @@
         3603.1,
         3564.2,
         3533.6,
-        3590.3
+        3596.7
       ]
     },
     {
@@ -318,11 +318,9 @@
       "ticker": "%5EINDIAVIX",
       "unit": "",
       "desc": "Market fear gauge. Above 15 favors option buyers & 1:3 zone breakouts.",
-      "val": 13.39,
-      "chg": 2.21,
+      "val": 13.28,
+      "chg": -0.67,
       "dates": [
-        "10 Dec",
-        "11 Dec",
         "14 Dec",
         "15 Dec",
         "16 Dec",
@@ -334,11 +332,11 @@
         "24 Dec",
         "28 Dec",
         "29 Dec",
-        "30 Dec"
+        "30 Dec",
+        "31 Dec",
+        "01 Jan"
       ],
       "history": [
-        14.52,
-        14.85,
         14.97,
         14.25,
         14.58,
@@ -350,7 +348,9 @@
         12.66,
         12.95,
         13.1,
-        13.39
+        13.39,
+        13.37,
+        13.28
       ]
     },
     {
@@ -359,11 +359,9 @@
       "ticker": "%5ENSEI",
       "unit": "",
       "desc": "Indian benchmark index reacting to global liquidity and domestic flows.",
-      "val": 25078.65,
-      "chg": -0.78,
+      "val": 25293.3,
+      "chg": -0.07,
       "dates": [
-        "10 Dec",
-        "11 Dec",
         "14 Dec",
         "15 Dec",
         "16 Dec",
@@ -375,11 +373,11 @@
         "24 Dec",
         "28 Dec",
         "29 Dec",
-        "30 Dec"
+        "30 Dec",
+        "31 Dec",
+        "01 Jan"
       ],
       "history": [
-        25719.45,
-        25921.8,
         25931.5,
         25900.6,
         25666.7,
@@ -391,7 +389,9 @@
         25280.4,
         25390.65,
         25274.85,
-        25078.65
+        25078.65,
+        25309.9,
+        25293.3
       ]
     },
     {
@@ -400,8 +400,8 @@
       "ticker": "%5EIXIC",
       "unit": "",
       "desc": "US Tech benchmark. Strongest direct correlation with Indian IT stocks.",
-      "val": 24441.31,
-      "chg": -1.17,
+      "val": 24493.17,
+      "chg": -0.96,
       "dates": [
         "11 Dec",
         "14 Dec",
@@ -432,7 +432,7 @@
         25090.63,
         24936.33,
         24729.82,
-        24441.31
+        24493.17
       ]
     }
   ],
